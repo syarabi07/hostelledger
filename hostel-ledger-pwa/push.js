@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const PREFS_KEY = 'hostelLedgerPushPrefs_v1';
-  const defaultPrefs = () => ({ notifyMealReminder: true, notifySyncUpdates: true });
+  const defaultPrefs = () => ({ notifyMealReminder: false, notifySyncUpdates: true });
 
   function readPrefs() {
     try {
@@ -107,7 +107,7 @@
         auth: keys.auth,
         device_name: (cfg && cfg.deviceName) || '',
         timezone: tz,
-        notify_meal_reminder: !!prefs.notifyMealReminder,
+        notify_meal_reminder: false,
         notify_sync_updates: !!prefs.notifySyncUpdates
       })
     });
@@ -218,7 +218,7 @@
       await window.HLCloud.rest('/rest/v1/push_subscriptions?endpoint=eq.' + encodeURIComponent(sub.endpoint), {
         method: 'PATCH',
         body: JSON.stringify({
-          notify_meal_reminder: !!nextPrefs.notifyMealReminder,
+          notify_meal_reminder: false,
           notify_sync_updates: !!nextPrefs.notifySyncUpdates,
           timezone: getTimezone()
         })

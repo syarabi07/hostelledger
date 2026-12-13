@@ -394,7 +394,7 @@
     try {
       pushStatus = await window.HLPush.getStatus();
     } catch (err) {
-      pushStatus = { supported: false, iosNeedsInstall: false, permission: 'default', subscribed: false, timezone: 'UTC', prefs: { notifyMealReminder: true, notifySyncUpdates: true } };
+      pushStatus = { supported: false, iosNeedsInstall: false, permission: 'default', subscribed: false, timezone: 'UTC', prefs: { notifyMealReminder: false, notifySyncUpdates: true } };
     }
     if (rerenderIfSettings && activePage === 'settings') renderCurrentPage();
     return pushStatus;
@@ -788,18 +788,6 @@
     return `<div class="chart${instantChart ? ' is-inview' : ''}" id="cash-flow-chart"><div class="chart-lines" id="chart-lines">${lines}</div><div class="bars" id="cash-flow-bars">${cols}</div><div class="chart-empty" id="chart-empty"${has ? ' hidden' : ''}>No cash flow recorded for this period</div></div><div class="chart-readout" id="chart-readout" aria-live="polite">${has ? chartReadoutHtml(activeDay, activeIdx, s.daily.length) : chartEmptyReadoutHtml(hasToday)}</div>`;
   }
 
-  function hasMealsForDate(date) {
-    for (const p of Object.values(state.periods || {})) {
-      const entry = p && p.entries && p.entries[date];
-      if (entry && entry.meals && Object.values(entry.meals).some((v) => nonNegative(v) > 0)) return true;
-    }
-    return false;
-  }
-
-  function needsLateMealReminder() {
-    return new Date().getHours() >= 23 && !hasMealsForDate(todayKey());
-  }
-
   function overviewAlertsHtml(s) {
     const alerts = [];
     if (storageLoadError) alerts.push(`<div class="alert bad">${icon('alert')}<div class="grow"><b>Saved data could not be read.</b> The original data has been left untouched. Download a copy before restoring a valid backup or erasing the ledger.</div><button class="btn btn-sm btn-quiet" data-action="download-recovery-copy">Download original data</button></div>`);
@@ -809,9 +797,6 @@
     if (cloudOnNow) {
       const pending = window.HLCloud.pendingCount();
       if (pending > 0 && (cloudStatus.cls === 'error' || cloudStatus.cls === 'offline')) alerts.push(`<div class="alert info">${icon('info')}<div class="grow"><b>${pending} change${pending === 1 ? '' : 's'} not in the cloud yet.</b> They’re safe on this device and will upload when the connection is back.</div><button class="btn btn-sm btn-quiet" data-action="supabase-sync">Sync now</button></div>`);
-    }
-    if (needsLateMealReminder()) {
-      alerts.unshift(`<div class="alert bad" id="meal-reminder-alert">${icon('alert')}<div class="grow"><b>11 PM Meal Reminder:</b> Meals for today have not been added yet! Please record today's entry before midnight.</div><button class="btn btn-sm btn-quiet" data-action="add-today-meals">Record today</button></div>`);
     }
     return alerts.join('');
   }
@@ -1663,7 +1648,7 @@
     if (!cloudConnected) {
       return {
         sig: 'disconnected',
-        html: `<h2>Notifications</h2><p>Get 11:00 PM meal reminders and cloud sync alerts even when the app is closed.</p>
+        html: `<h2>Notifications</h2><p>Get cloud sync alerts even when the app is closed.</p>
           <div class="callout"><strong>Connect Cloud sync first</strong>Sign in to Supabase in the Cloud sync card to register this device for push notifications.</div>`
       };
     }
@@ -1671,18 +1656,18 @@
       refreshPushStatus(true);
       return {
         sig: 'checking',
-        html: `<h2>Notifications</h2><p>Get 11:00 PM meal reminders and cloud sync alerts even when the app is closed.</p>
+        html: `<h2>Notifications</h2><p>Get cloud sync alerts even when the app is closed.</p>
           <div class="setting-row"><div><strong>Status</strong><span>Checking device support…</span></div></div>`
       };
     }
-    const ps = pushStatus || { supported: false, iosNeedsInstall: false, permission: 'default', subscribed: false, timezone: 'UTC', prefs: { notifyMealReminder: true, notifySyncUpdates: true } };
+    const ps = pushStatus || { supported: false, iosNeedsInstall: false, permission: 'default', subscribed: false, timezone: 'UTC', prefs: { notifyMealReminder: false, notifySyncUpdates: true } };
     if (!ps.supported) {
       const msg = ps.iosNeedsInstall
         ? '<strong>Add to Home Screen on iPhone / iPad</strong>Tap Share → Add to Home Screen, then open the installed app to turn on notifications.'
         : '<strong>Not supported in this browser</strong>Open Hostel Ledger in a modern browser that supports Web Push notifications.';
       return {
         sig: `unsupported:${ps.iosNeedsInstall ? 'ios' : 'web'}`,
-        html: `<h2>Notifications</h2><p>Get 11:00 PM meal reminders and cloud sync alerts even when the app is closed.</p>
+        html: `<h2>Notifications</h2><p>Get cloud sync alerts even when the app is closed.</p>
           <div class="callout">${msg}</div>`
       };
     }
@@ -1696,12 +1681,11 @@
       ? `<button class="btn btn-quiet btn-sm" data-action="push-disable" ${pushBusy ? 'disabled' : ''}>${icon('bellOff')}<span>${pushBusy ? 'Working…' : 'Disable'}</span></button>`
       : `<button class="btn btn-primary btn-sm" data-action="push-enable" ${pushBusy || blocked ? 'disabled' : ''}>${icon('bell')}<span>${pushBusy ? 'Enabling…' : 'Enable notifications'}</span></button>`;
     const prefsHtml = ps.subscribed ? `
-      <div class="setting-row setting-row-switch"><div><strong>11 PM meal reminder</strong><span>Notify at 11:00 PM (${esc(ps.timezone)}) if meals are missing.</span></div><button type="button" class="switch-btn" role="switch" aria-checked="${ps.prefs.notifyMealReminder ? 'true' : 'false'}" aria-label="11 PM meal reminder" data-push-pref="notifyMealReminder" ${pushBusy ? 'disabled' : ''}><span></span></button></div>
       <div class="setting-row setting-row-switch"><div><strong>Cloud sync updates</strong><span>Notify when hostel mates sync changes.</span></div><button type="button" class="switch-btn" role="switch" aria-checked="${ps.prefs.notifySyncUpdates ? 'true' : 'false'}" aria-label="Cloud sync updates" data-push-pref="notifySyncUpdates" ${pushBusy ? 'disabled' : ''}><span></span></button></div>
     ` : blocked ? `<div class="callout"><strong>Permission blocked</strong>Allow notifications for this site in your browser or OS settings, then reload.</div>` : '';
     return {
       sig: `ready:${ps.subscribed ? '1' : '0'}:${blocked ? '1' : '0'}:${ps.timezone}`,
-      html: `<h2>Notifications</h2><p>Get 11:00 PM meal reminders and cloud sync alerts even when the app is closed.</p>
+      html: `<h2>Notifications</h2><p>Get cloud sync alerts even when the app is closed.</p>
         <div class="setting-row"><div><strong>Status</strong>${statusLabel}</div>${toggleBtn}</div>
         ${prefsHtml}`
     };
@@ -3060,16 +3044,6 @@
           focusChartBar(today);
         }
       }
-      else if (a === 'add-today-meals') {
-        const today = todayKey();
-        if (!periodDays().includes(today)) {
-          state.currentPeriod = thisMonthKey();
-          ensurePeriod(state.currentPeriod);
-          saveState(true);
-          renderCurrentPage();
-        }
-        openEntry(today);
-      }
       else if (a === 'quick-add') openEntry();
       else if (a === 'edit-day') openEntry(b.dataset.date);
       else if (a === 'add-member') openMemberDialog('add');
@@ -3461,43 +3435,6 @@
     });
   }
 
-  let lastMealReminderDate = '';
-  function checkMealReminder() {
-    if (!needsLateMealReminder()) {
-      if (activePage === 'overview' && $('#meal-reminder-alert')) renderCurrentPage();
-      return;
-    }
-    if (activePage === 'overview' && !$('#meal-reminder-alert')) renderCurrentPage();
-    const today = todayKey();
-    if (lastMealReminderDate !== today) {
-      lastMealReminderDate = today;
-      recordHistoryItem({
-        id: `reminder:${today}`,
-        actor: 'System',
-        category: 'reminder',
-        title: '11 PM Meal Reminder',
-        details: [`Today’s meals (${fmtDate(today)}) had not been added by 11:00 PM`],
-        date: today,
-        source: 'local'
-      });
-      showToast('11 PM Meal Reminder: Today’s meals have not been added yet.', {
-        error: true,
-        action: {
-          label: 'Record today',
-          fn: () => {
-            if (!periodDays().includes(today)) {
-              state.currentPeriod = thisMonthKey();
-              ensurePeriod(state.currentPeriod);
-              saveState();
-              renderCurrentPage();
-            }
-            openEntry(today);
-          }
-        }
-      });
-    }
-  }
-
   function applyExternalStateRaw(rawVal) {
     if (!rawVal) return;
     try {
@@ -3537,8 +3474,6 @@
     scheduleIdle(() => {
       saveState(true);
       drainPushNotificationHistory();
-      checkMealReminder();
-      setInterval(checkMealReminder, 60000);
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') drainPushNotificationHistory();
       });
