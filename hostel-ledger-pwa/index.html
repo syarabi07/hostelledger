@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en" class="ui-boot">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<meta name="theme-color" content="#ffffff" />
+<title>Hostel Ledger – meal and money tracker for hostel mates</title>
+<meta name="description" content="Track daily meals, deposits and kitchen expenses for your hostel mess. Automatic meal rate and who-owes-what statement. Free, private and works offline." />
+<meta name="robots" content="index, follow" />
+<link rel="canonical" href="https://hostelledger.pages.dev/" />
+
+<!-- Link previews: WhatsApp, Messenger, Telegram, Facebook, X, LinkedIn, Slack -->
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Hostel Ledger" />
+<meta property="og:title" content="Hostel Ledger – meal and money tracker" />
+<meta property="og:description" content="Daily meals, deposits and kitchen expenses for your hostel mess. Automatic meal rate and who-owes-what. Works offline." />
+<meta property="og:url" content="https://hostelledger.pages.dev/" />
+<meta property="og:image" content="https://hostelledger.pages.dev/og-image.jpg" />
+<meta property="og:image:secure_url" content="https://hostelledger.pages.dev/og-image.jpg" />
+<meta property="og:image:type" content="image/jpeg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Hostel Ledger – meal and money tracker for hostel mates" />
+<meta property="og:locale" content="en_US" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:url" content="https://hostelledger.pages.dev/" />
+<meta name="twitter:title" content="Hostel Ledger – meal and money tracker" />
+<meta name="twitter:description" content="Daily meals, deposits and kitchen expenses for your hostel mess. Automatic meal rate and who-owes-what. Works offline." />
+<meta name="twitter:image" content="https://hostelledger.pages.dev/og-image.jpg" />
+<meta name="twitter:image:alt" content="Hostel Ledger – meal and money tracker for hostel mates" />
+
+<!--
+  HOSTEL LEDGER PWA. App styles and scripts are external same-origin assets.
+  Data is saved in this browser's IndexedDB (with localStorage fallback) and, when Cloud sync is connected, mirrored to Supabase.
+  Settings > Download backup makes an extra safety copy.
+-->
+<link rel="stylesheet" href="styles.css" fetchpriority="high" />
+<script src="theme.js" defer></script>
+<script src="storage.js" defer></script>
+<script src="pwa.js" defer></script>
+<script src="cloud.js" defer></script>
+<script src="push.js" defer></script>
+<script src="app.js" defer></script>
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+<link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192" />
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Hostel Ledger" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+</head>
+<body>
+<noscript><p class="noscript-message">Hostel Ledger needs JavaScript enabled to run.</p></noscript>
+<div class="app-shell">
+  <aside class="sidebar">
+    <a class="brand" href="#" data-action="go-overview" aria-label="Hostel Ledger home">
+      <span class="brand-mark"><span></span><span></span><span></span></span>
+      <span class="brand-name">hostel<b>ledger</b></span>
+    </a>
+    <nav class="side-nav" aria-label="Main navigation">
+      <button class="nav-item active" data-page="overview" aria-current="page"><span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg></span>Overview</button>
+      <button class="nav-item" data-page="log"><span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>Daily log</button>
+      <button class="nav-item" data-page="members"><span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.8a3.4 3.4 0 0 1 0 6.4M18 14.8c1.9.7 3.2 2.4 3.5 5.2"/></svg></span>Members</button>
+      <button class="nav-item" data-page="history"><span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span>History</button>
+      <button class="nav-item" data-page="settings"><span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></span>Settings</button>
+    </nav>
+  </aside>
+
+  <main class="main-area">
+    <header class="topbar">
+      <div class="topbar-brand"><span class="brand-mark mini" aria-hidden="true"><span></span><span></span><span></span></span><span class="brand-name tb-name">hostel<b>ledger</b></span></div>
+      <div class="period">
+        <button class="icon-btn" id="period-prev" aria-label="Previous period"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <div class="period-box"><input type="date" id="period-picker" aria-label="Period start date" /></div>
+        <button class="icon-btn" id="period-next" aria-label="Next period"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+        <button class="btn btn-quiet btn-sm period-today-btn" id="period-today" type="button">This month</button>
+        <span class="period-range" id="period-range"></span>
+      </div>
+      <button class="btn btn-primary" id="quick-add" type="button" aria-label="Record entry" title="Record entry"><span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span><span class="label">Record entry</span></button>
+    </header>
+    <div class="page-wrap" id="page-root"></div>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toast-text"></span><button type="button" id="toast-action" hidden></button></div>
+
+<dialog class="modal modal-wide" id="entry-dialog" aria-labelledby="entry-title"><form id="entry-form" novalidate></form></dialog>
+
+<dialog class="modal" id="member-dialog" aria-labelledby="member-title">
+  <form id="member-form">
+    <div class="modal-head"><h2 id="member-title">Add a member</h2><button class="icon-btn" type="button" id="member-close" aria-label="Close"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="modal-body">
+      <label class="field-label" for="member-name">Member name</label>
+      <input class="text-input" id="member-name" maxlength="32" placeholder="e.g. User" autocomplete="off" required />
+    </div>
+    <div class="modal-actions"><button class="btn btn-quiet" type="button" id="member-cancel">Cancel</button><button class="btn btn-primary" type="submit" id="member-save">Add member</button></div>
+  </form>
+</dialog>
+
+<dialog class="modal" id="confirm-dialog" aria-labelledby="confirm-title">
+  <form method="dialog">
+    <div class="modal-head"><h2 id="confirm-title"></h2><button class="icon-btn" type="submit" value="cancel" aria-label="Close"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="modal-body"><p id="confirm-text"></p><div class="confirm-type-wrap" id="confirm-type-wrap" hidden><label class="field-label" id="confirm-type-label" for="confirm-type-input">Type to confirm</label><input class="text-input" id="confirm-type-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Enter confirmation text" /></div></div>
+    <div class="modal-actions confirm-actions"><button class="btn btn-quiet" type="button" id="confirm-extra" hidden></button><button class="btn btn-danger" type="submit" id="confirm-ok" value="ok"><span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg></span><span>Erase</span></button></div>
+  </form>
+</dialog>
+
+
+
+<input type="file" id="backup-file" accept=".json,application/json" hidden />
+<input type="file" id="import-file" accept=".xlsx,.csv,text/csv" hidden />
+</body>
+</html>
