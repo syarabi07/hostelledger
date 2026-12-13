@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://hostelledger.pages.dev/sitemap.xml
+Sitemap: https://hostelledger.syarabi07.workers.dev/sitemap.xml
