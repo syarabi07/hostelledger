@@ -1,6 +1,6 @@
 /* Hostel Ledger service worker.
    VERSION is stamped automatically from a content hash of cached assets. */
-const VERSION = 'v-9ebad38482';
+const VERSION = 'v-370e35025d';
 const CACHE = 'hostel-ledger-' + VERSION;
 const SHELL = ['./', 'index.html', 'styles.css', 'theme.js', 'storage.js', 'cloud.js', 'push.js', 'app.js', 'xlsx-io.js', 'pdf-export.js', 'pwa.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 const NAV_TIMEOUT = 3500; /* on a slow or flaky connection, open the saved copy instead of waiting */
