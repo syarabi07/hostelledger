@@ -1,0 +1,5 @@
+{
+  "name": "Hostel Ledger",
+  "description": "Track daily meals, deposits and kitchen expenses for your hostel mess. Automatic meal rate and who-owes-what statement. Works offline.",
+  "requestFramePermissions": []
+}
