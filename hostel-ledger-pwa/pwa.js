@@ -61,6 +61,7 @@
 
   let bootErrorSeen = false;
   addEventListener('error', (ev) => {
+    if (ev && ev.filename && !ev.filename.startsWith(location.origin)) return;
     if (ev && ev.error && /ReferenceError|SyntaxError|TypeError/.test(ev.error.name || '')) {
       bootErrorSeen = true;
     }
@@ -90,21 +91,27 @@
       let reloading = false;
       let offeredWorker = null;
       let hadController = Boolean(navigator.serviceWorker.controller);
+      const reloadOnce = () => {
+        if (reloading) return;
+        reloading = true;
+        location.reload();
+      };
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         /* The first controller takes over the page without a needless reload. */
         if (!hadController) { hadController = true; return; }
-        if (!reloading) { reloading = true; location.reload(); }
+        reloadOnce();
       });
       const applyUpdate = (worker) => {
         if (!worker) return;
         if (worker.state === 'activated') {
-          if (!reloading) { reloading = true; location.reload(); }
+          reloadOnce();
           return;
         }
+        worker.addEventListener('statechange', () => {
+          if (worker.state === 'activated') reloadOnce();
+        });
         try { worker.postMessage('SKIP_WAITING'); } catch (err) { /* ignore */ }
-        setTimeout(() => {
-          if (!reloading) { reloading = true; location.reload(); }
-        }, 800);
+        setTimeout(reloadOnce, 4000);
       };
       const offer = (w) => {
         const worker = w || reg.waiting;

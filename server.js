@@ -1,6 +1,8 @@
 import express from 'express';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { stampSwSource } from './scripts/stamp-sw.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -8,6 +10,19 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const STATIC_DIR = path.join(__dirname, 'hostel-ledger-pwa');
+const SW_PATH = path.join(STATIC_DIR, 'sw.js');
+
+app.get('/sw.js', (_req, res, next) => {
+  try {
+    const raw = fs.readFileSync(SW_PATH, 'utf8');
+    const stamped = stampSwSource(raw, STATIC_DIR);
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.send(stamped.source);
+  } catch (err) {
+    next(err);
+  }
+});
 
 app.use(express.static(STATIC_DIR, {
   index: 'index.html',

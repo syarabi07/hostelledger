@@ -6,8 +6,8 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "build": "node --check server.js",
-    "lint": "node --check server.js"
+    "build": "node scripts/stamp-sw.mjs && node --check server.js && node --check scripts/stamp-sw.mjs && for f in hostel-ledger-pwa/*.js; do node --check \"$f\" || exit 1; done",
+    "lint": "node --check server.js && node --check scripts/stamp-sw.mjs && for f in hostel-ledger-pwa/*.js; do node --check \"$f\" || exit 1; done"
   },
   "dependencies": {
     "express": "^5.3.0"

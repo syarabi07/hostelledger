@@ -488,13 +488,14 @@
     return fmtVal(v) + (Math.abs(v - 1) < 0.0005 ? ' meal' : ' meals');
   }
 
-  function describeDayDiff(date, oldData, newData, members, baseMembers) {
+  function describeDayDiff(date, oldData, newData, members, baseMembers, opts) {
     const label = shortDateLabel(date);
     const oldD = oldData || {};
     const newD = newData || {};
     const nm = nameLookup(members, baseMembers);
     const details = [];
     const round3 = (n) => Math.round((Number(n) + Number.EPSILON) * 1000) / 1000;
+    const includeFallback = !opts || opts.includeFallback !== false;
 
     const oldMeals = oldD.meals || {}, newMeals = newD.meals || {};
     const mealParts = [];
@@ -583,7 +584,7 @@
       if (wdParts.length) details.push('Withdrawals: ' + wdParts.join(', '));
     }
 
-    if (!details.length) details.push(!newData ? 'Cleared all entries for ' + label : 'Updated ' + label);
+    if (includeFallback && !details.length) details.push(!newData ? 'Cleared all entries for ' + label : 'Updated ' + label);
     return { label, details };
   }
 
@@ -669,7 +670,14 @@
     const byId = new Map((next.members || []).map((m) => [m.id, m]));
     if (first && !Object.keys(cur.entries).length) {
       const liveRemote = new Set(remoteMembers.filter((r) => !r.deleted).map((r) => r.id));
-      if (liveRemote.size) for (const id of Array.from(byId.keys())) if (!liveRemote.has(id)) { byId.delete(id); changed = true; membersChanged++; }
+      if (liveRemote.size) {
+        const placeholder = byId.get('member_user');
+        if (placeholder && placeholder.name === 'User' && !liveRemote.has('member_user')) {
+          byId.delete('member_user');
+          changed = true;
+          membersChanged++;
+        }
+      }
     }
     for (const r of remoteMembers) {
       if (!first && cur.members[r.id] !== base.members[r.id]) continue;      /* unpushed local change wins */
@@ -914,13 +922,28 @@
       });
       saveBase();                                                            /* only what was actually accepted is marked synced */
     }
-    if (conflicts.length && retry < 2 && (await resolveConflicts(conflicts)) > 0) return push(retry + 1);
+    let unresolvedConflicts = 0;
+    if (conflicts.length) {
+      if (retry < 2 && (await resolveConflicts(conflicts)) > 0) {
+        const nextRes = await push(retry + 1);
+        return {
+          pushedMembers: pushedMembers + (nextRes.pushedMembers || 0),
+          pushedDays: pushedDays + (nextRes.pushedDays || 0),
+          pushSummary: nextRes.pushSummary || (pushLines.length <= 2 ? pushLines.join(' · ') : pushLines.slice(0, 2).join(' · ') + ' (+' + (pushLines.length - 2) + ' more)'),
+          pushDetails: nextRes.pushDetails && nextRes.pushDetails.length ? nextRes.pushDetails : (singleDayDetails.length ? singleDayDetails : pushLines),
+          pushDate: nextRes.pushDate || pushDate,
+          pushCategory: pushedDays > 0 || (nextRes.pushedDays || 0) > 0 ? 'entry' : 'member',
+          unresolvedConflicts: nextRes.unresolvedConflicts || 0
+        };
+      }
+      unresolvedConflicts = conflicts.length;
+    }
     allowMassDelete = false;
     const pushSummary = pushLines.length
       ? (pushLines.length <= 2 ? pushLines.join(' · ') : pushLines.slice(0, 2).join(' · ') + ' (+' + (pushLines.length - 2) + ' more)')
       : '';
     const pushDetails = singleDayDetails.length ? singleDayDetails : pushLines;
-    return { pushedMembers, pushedDays, pushSummary, pushDetails, pushDate, pushCategory: pushedDays > 0 ? 'entry' : 'member' };
+    return { pushedMembers, pushedDays, pushSummary, pushDetails, pushDate, pushCategory: pushedDays > 0 ? 'entry' : 'member', unresolvedConflicts };
   }
 
   function pendingCount() {
@@ -972,7 +995,9 @@
         }
         const pushRes = await push();
         if (first) { config.firstSyncDone = true; }
-        config.lastSyncAt = Date.now();
+        if (!pushRes || !pushRes.unresolvedConflicts) {
+          config.lastSyncAt = Date.now();
+        }
         saveConfig();
         if (pushRes && (pushRes.pushedMembers > 0 || pushRes.pushedDays > 0) && window.HLPush) {
           const fallbackParts = [];
@@ -984,7 +1009,13 @@
             category: pushRes.pushCategory
           });
         }
-        setStatus(formatRelativeSync(config.lastSyncAt), 'online'); ok = true;
+        if (pushRes && pushRes.unresolvedConflicts > 0) {
+          setStatus('Conflict pending — tap Sync now', 'error');
+          ok = false;
+        } else {
+          setStatus(formatRelativeSync(config.lastSyncAt), 'online');
+          ok = true;
+        }
       } catch (err) {
         if (err && (err.code === 'NET' || err.code === 'PAUSED')) {
           if (typeof console !== 'undefined' && console.warn) console.warn('Sync notice:', err.message);
@@ -1035,6 +1066,7 @@
       return config.deviceName;
     },
     notifyChanged, signIn, disconnect, syncNow, pendingCount, rest, callFunction,
+    describeDayDiff,
     allowMassDelete() { allowMassDelete = true; },
     getConfig() { return config; },
     isConnected

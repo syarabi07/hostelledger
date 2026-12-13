@@ -682,13 +682,13 @@
     return byDate;
   }
 
-  function detectStart(ctx, first, second) {
+  function detectDateOrder(ctx, first, second) {
     const a = parseDateCell(ctx, first, 'mdy'), b = parseDateCell(ctx, first, 'dmy');
-    if (a === b) return a;
+    if (a === b) return 'mdy';
     const diff = (x, y) => (x && y ? Math.round((ctx.dateFromKey(y) - ctx.dateFromKey(x)) / 864e5) : null);
-    if (diff(a, parseDateCell(ctx, second, 'mdy')) === 1) return a;
-    if (diff(b, parseDateCell(ctx, second, 'dmy')) === 1) return b;
-    return a || b;
+    if (diff(a, parseDateCell(ctx, second, 'mdy')) === 1) return 'mdy';
+    if (diff(b, parseDateCell(ctx, second, 'dmy')) === 1) return 'dmy';
+    return a ? 'mdy' : 'dmy';
   }
 
   function parseDailyLogTable(ctx, rows) {
@@ -713,17 +713,19 @@
       if (body.length >= 31) break;
     }
     if (!body.length) throw new Error('No “Day 1, Day 2…” rows were found under the header.');
-    const start = detectStart(ctx, body[0][1], body[1] && body[1][1]);
+    const order = detectDateOrder(ctx, body[0][1], body[1] && body[1][1]);
+    const start = parseDateCell(ctx, body[0][1], order);
     if (!start) throw new Error('The first row has no valid date. Enter the start date in the Date column of Day 1.');
     const entries = {};
     body.slice(0, ctx.periodLen(start)).forEach((r, i) => {
+      const rowDate = parseDateCell(ctx, r[1], order) || ctx.addDays(start, i);
       const e = { meals: {}, deposits: {}, extra: ctx.nonNegative(r[extraIdx]), expense: ctx.nonNegative(r[expenseIdx]), cashTaken: cashTakenIdx >= 0 ? ctx.nonNegative(r[cashTakenIdx]) : 0, takenBy: takenByIdx >= 0 ? String(r[takenByIdx] ?? '').trim() : '' };
       names.forEach((_, k) => {
         const meal = ctx.nonNegative(r[2 + k]), dep = ctx.nonNegative(r[totalIdx + 1 + k]);
         if (meal) e.meals[k] = meal;
         if (dep) e.deposits[k] = dep;
       });
-      if (Object.keys(e.meals).length || Object.keys(e.deposits).length || e.extra || e.expense || e.cashTaken) entries[ctx.addDays(start, i)] = e;
+      if (Object.keys(e.meals).length || Object.keys(e.deposits).length || e.extra || e.expense || e.cashTaken) entries[rowDate] = e;
     });
     return { names, start, entries, dayCount: body.length };
   }
@@ -777,10 +779,17 @@
         return { id: ctx.makeId(), amount: ctx.nonNegative(w.amount), takenBy: takerIndex >= 0 ? ids[takerIndex] : '' };
       }).filter((w) => w.amount > 0);
       const out = { meals: {}, deposits: {}, extra: e.extra, expense: e.expense, withdrawals };
-      Object.entries(e.meals).forEach(([k, v]) => { out.meals[ids[k]] = v; });
-      Object.entries(e.deposits).forEach(([k, v]) => { out.deposits[ids[k]] = v; });
+      Object.entries(e.meals).forEach(([k, v]) => {
+        const id = ids[k];
+        if (id && v) out.meals[id] = ctx.round3((out.meals[id] || 0) + v);
+      });
+      Object.entries(e.deposits).forEach(([k, v]) => {
+        const id = ids[k];
+        if (id && v) out.deposits[id] = ctx.round3((out.deposits[id] || 0) + v);
+      });
       entries[date] = out;
     }
+    if (ctx.clearGridBaselines) ctx.clearGridBaselines();
     ctx.ensurePeriod(parsed.start).entries = entries;
     state.currentPeriod = parsed.start;
     const droppedPlaceholder = ctx.dropUnusedPlaceholder ? ctx.dropUnusedPlaceholder() : false;

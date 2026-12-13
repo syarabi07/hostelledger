@@ -1,0 +1,31 @@
+name: Stamp Service Worker Version
+
+on:
+  push:
+    paths:
+      - 'hostel-ledger-pwa/**'
+      - '!hostel-ledger-pwa/sw.js'
+
+permissions:
+  contents: write
+
+jobs:
+  stamp-sw:
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Update sw.js VERSION from content hash
+        run: node scripts/stamp-sw.mjs
+      - name: Commit updated sw.js if changed
+        run: |
+          if [ -n "$(git status --porcelain hostel-ledger-pwa/sw.js)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add hostel-ledger-pwa/sw.js
+            git commit -m "chore: bump sw.js version"
+            git push
+          fi

@@ -266,29 +266,29 @@
     }
   }
 
+  function withNotifStore(mode, fn) {
+    if (typeof indexedDB === 'undefined') return;
+    try {
+      const req = indexedDB.open('hostel-ledger-notifs', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('items')) db.createObjectStore('items', { keyPath: 'id' });
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('items')) { db.close(); return; }
+        const tx = db.transaction('items', mode);
+        fn(tx.objectStore('items'), tx);
+        tx.oncomplete = () => db.close();
+        tx.onerror = () => db.close();
+      };
+    } catch (e) { /* ignore */ }
+  }
+
   function clearHistory() {
     historyLog = [];
     saveHistory();
-    if (typeof indexedDB !== 'undefined') {
-      try {
-        const req = indexedDB.open('hostel-ledger-notifs', 1);
-        req.onupgradeneeded = () => {
-          const db = req.result;
-          if (!db.objectStoreNames.contains('items')) db.createObjectStore('items', { keyPath: 'id' });
-        };
-        req.onsuccess = () => {
-          const db = req.result;
-          if (db.objectStoreNames.contains('items')) {
-            const tx = db.transaction('items', 'readwrite');
-            tx.objectStore('items').clear();
-            tx.oncomplete = () => db.close();
-            tx.onerror = () => db.close();
-          } else {
-            db.close();
-          }
-        };
-      } catch (e) { /* ignore */ }
-    }
+    withNotifStore('readwrite', (store) => store.clear());
   }
 
   function localActorName() {
@@ -356,113 +356,10 @@
   }
 
   function describeLocalDayDiff(date, oldE, newE) {
-    const memberName = (id) => {
-      const m = state.members.find((x) => x.id === id);
-      return m ? m.name : 'Member';
-    };
-    const fmtVal = (n) => num(round3(Number(n) || 0));
-    const fmtTk = (n) => money(Number(n) || 0);
-    const mealWord = (n) => {
-      const v = round3(Number(n) || 0);
-      return `${fmtVal(v)} ${Math.abs(v - 1) < 0.0005 ? 'meal' : 'meals'}`;
-    };
-    const oldMeals = (oldE && oldE.meals) || {};
-    const newMeals = (newE && newE.meals) || {};
-    const oldDeps = (oldE && oldE.deposits) || {};
-    const newDeps = (newE && newE.deposits) || {};
-    const changes = [];
-
-    const mealIds = new Set([...Object.keys(oldMeals), ...Object.keys(newMeals)]);
-    const mealParts = [];
-    mealIds.forEach((id) => {
-      const a = round3(oldMeals[id] || 0);
-      const b = round3(newMeals[id] || 0);
-      if (Math.abs(a - b) <= 0.0005) return;
-      const whoName = memberName(id);
-      if (a === 0) mealParts.push(`Added ${mealWord(b)} for ${whoName}`);
-      else if (b === 0) mealParts.push(`Deleted ${mealWord(a)} for ${whoName}`);
-      else if (b > a) mealParts.push(`Added +${mealWord(round3(b - a))} for ${whoName} (${fmtVal(a)} → ${fmtVal(b)})`);
-      else mealParts.push(`Removed −${mealWord(round3(a - b))} for ${whoName} (${fmtVal(a)} → ${fmtVal(b)})`);
-    });
-    if (mealParts.length) changes.push(`Meals: ${mealParts.join(', ')}`);
-
-    const depIds = new Set([...Object.keys(oldDeps), ...Object.keys(newDeps)]);
-    const depParts = [];
-    depIds.forEach((id) => {
-      const a = round3(oldDeps[id] || 0);
-      const b = round3(newDeps[id] || 0);
-      if (Math.abs(a - b) <= 0.0005) return;
-      const whoName = memberName(id);
-      if (a === 0) depParts.push(`Added ${fmtTk(b)} deposit for ${whoName}`);
-      else if (b === 0) depParts.push(`Deleted ${fmtTk(a)} deposit for ${whoName}`);
-      else if (b > a) depParts.push(`Added +${fmtTk(round3(b - a))} deposit for ${whoName} (${fmtTk(a)} → ${fmtTk(b)})`);
-      else depParts.push(`Removed −${fmtTk(round3(a - b))} deposit for ${whoName} (${fmtTk(a)} → ${fmtTk(b)})`);
-    });
-    if (depParts.length) changes.push(`Deposits: ${depParts.join(', ')}`);
-
-    const oldExtra = round3((oldE && oldE.extra) || 0);
-    const newExtra = round3((newE && newE.extra) || 0);
-    if (Math.abs(oldExtra - newExtra) > 0.0005) {
-      if (oldExtra === 0) changes.push(`Extra pool: Added ${fmtTk(newExtra)}`);
-      else if (newExtra === 0) changes.push(`Extra pool: Deleted ${fmtTk(oldExtra)}`);
-      else if (newExtra > oldExtra) changes.push(`Extra pool: Added +${fmtTk(round3(newExtra - oldExtra))} (${fmtTk(oldExtra)} → ${fmtTk(newExtra)})`);
-      else changes.push(`Extra pool: Removed −${fmtTk(round3(oldExtra - newExtra))} (${fmtTk(oldExtra)} → ${fmtTk(newExtra)})`);
+    if (window.HLCloud && typeof window.HLCloud.describeDayDiff === 'function') {
+      return window.HLCloud.describeDayDiff(date, oldE, newE, state.members, null, { includeFallback: false }).details;
     }
-
-    const oldExp = round3((oldE && oldE.expense) || 0);
-    const newExp = round3((newE && newE.expense) || 0);
-    if (Math.abs(oldExp - newExp) > 0.0005) {
-      if (oldExp === 0) changes.push(`Kitchen expense: Added ${fmtTk(newExp)}`);
-      else if (newExp === 0) changes.push(`Kitchen expense: Deleted ${fmtTk(oldExp)}`);
-      else if (newExp > oldExp) changes.push(`Kitchen expense: Added +${fmtTk(round3(newExp - oldExp))} (${fmtTk(oldExp)} → ${fmtTk(newExp)})`);
-      else changes.push(`Kitchen expense: Removed −${fmtTk(round3(oldExp - newExp))} (${fmtTk(oldExp)} → ${fmtTk(newExp)})`);
-    }
-
-    const takerLabel = (w) => (w && w.takenBy ? memberName(w.takenBy) : 'Shared / other');
-    const oldWd = (oldE && Array.isArray(oldE.withdrawals)) ? oldE.withdrawals : [];
-    const newWd = (newE && Array.isArray(newE.withdrawals)) ? newE.withdrawals : [];
-    const oldWdSig = JSON.stringify(oldWd.map((w) => [w.id || '', round3(w.amount), w.takenBy || '']));
-    const newWdSig = JSON.stringify(newWd.map((w) => [w.id || '', round3(w.amount), w.takenBy || '']));
-    if (oldWdSig !== newWdSig) {
-      const wdParts = [];
-      const oldById = new Map(oldWd.filter((w) => w && w.id).map((w) => [w.id, w]));
-      const newById = new Map(newWd.filter((w) => w && w.id).map((w) => [w.id, w]));
-      if (oldWd.length > 0 && newWd.length === 0) {
-        if (oldWd.length === 1) {
-          wdParts.push(`Deleted ${fmtTk(oldWd[0].amount)} withdrawal (${takerLabel(oldWd[0])})`);
-        } else {
-          wdParts.push(`Deleted ${oldWd.length} withdrawals (${oldWd.map((w) => `${fmtTk(w.amount)} ${takerLabel(w)}`).join(', ')})`);
-        }
-      } else if (oldById.size === oldWd.length && newById.size === newWd.length) {
-        newWd.forEach((nw) => {
-          const ow = oldById.get(nw.id);
-          if (!ow) {
-            wdParts.push(`Added ${fmtTk(nw.amount)} withdrawal (${takerLabel(nw)})`);
-          } else {
-            const oa = round3(ow.amount || 0);
-            const na = round3(nw.amount || 0);
-            const ot = ow.takenBy || '';
-            const nt = nw.takenBy || '';
-            if (Math.abs(oa - na) > 0.0005 && ot === nt) {
-              wdParts.push(`Changed ${takerLabel(nw)} withdrawal (${fmtTk(oa)} → ${fmtTk(na)})`);
-            } else if (Math.abs(oa - na) > 0.0005 || ot !== nt) {
-              wdParts.push(`Changed withdrawal ${fmtTk(oa)} (${takerLabel(ow)}) → ${fmtTk(na)} (${takerLabel(nw)})`);
-            }
-          }
-        });
-        oldWd.forEach((ow) => {
-          if (!newById.has(ow.id)) {
-            wdParts.push(`Deleted ${fmtTk(ow.amount)} withdrawal (${takerLabel(ow)})`);
-          }
-        });
-      } else {
-        wdParts.push(oldWd.length
-          ? `Changed from ${oldWd.map((w) => `${fmtTk(w.amount)} (${takerLabel(w)})`).join(', ')} → ${newWd.map((w) => `${fmtTk(w.amount)} (${takerLabel(w)})`).join(', ')}`
-          : `Added ${newWd.map((w) => `${fmtTk(w.amount)} (${takerLabel(w)})`).join(', ')}`);
-      }
-      if (wdParts.length) changes.push(`Withdrawals: ${wdParts.join(', ')}`);
-    }
-    return changes;
+    return JSON.stringify(oldE || {}) === JSON.stringify(newE || {}) ? [] : [`Updated ${dayLabel(date)}`];
   }
 
   function flushGridBaseline(date) {
@@ -507,6 +404,7 @@
   const cloudAdapter = {
     getState: () => state,
     applyRemote: (newState) => {
+      gridEditBaselines = Object.create(null);
       state = normalizeState(newState);
       ensurePeriod(state.currentPeriod);
       saveState(true);
@@ -2674,15 +2572,24 @@
 
   async function removeMember(id) {
     if (blockIfRecoveryNeeded()) return;
-    const member = state.members.find((m) => m.id === id);
+    const memberIdx = state.members.findIndex((m) => m.id === id);
+    const member = memberIdx >= 0 ? state.members[memberIdx] : null;
     if (!member) return;
     if (state.members.length <= 1) { showToast('At least one member must remain.', { error: true }); return; }
     const ok = await askConfirm({ title: `Remove ${member.name}?`, message: 'Their meals and deposits will be removed from every saved period. Any cash withdrawals assigned to them will remain recorded as shared / other. You can undo right after.', confirmLabel: 'Remove member', danger: true, confirmationText: member.name, confirmationPrompt: `Type ${member.name} to confirm member removal.`, confirmationPromptHtml: `Type <strong>${esc(member.name)}</strong> to confirm member removal.` });
     if (!ok) return;
-    const snapshot = JSON.stringify(state);
+    const removedMember = { id: member.id, name: member.name };
+    const removedData = [];
     state.members = state.members.filter((m) => m.id !== id);
-    for (const p of Object.values(state.periods)) {
+    for (const [periodKey, p] of Object.entries(state.periods)) {
       for (const [date, e] of Object.entries(p.entries || {})) {
+        const meal = e.meals && e.meals[id];
+        const deposit = e.deposits && e.deposits[id];
+        const wdIds = Array.isArray(e.withdrawals) ? e.withdrawals.filter((w) => w.takenBy === id).map((w) => w.id) : [];
+        const legacyTakenBy = !Array.isArray(e.withdrawals) && e.takenBy === id;
+        if (meal || deposit || wdIds.length || legacyTakenBy) {
+          removedData.push({ periodKey, date, meal, deposit, wdIds, legacyTakenBy });
+        }
         if (e.meals) delete e.meals[id];
         if (e.deposits) delete e.deposits[id];
         if (Array.isArray(e.withdrawals)) e.withdrawals.forEach((w) => { if (w.takenBy === id) w.takenBy = ''; });
@@ -2694,23 +2601,38 @@
     recordHistoryItem({
       actor: localActorName(),
       category: 'member',
-      title: `Removed member ${member.name}`,
+      title: `Removed member ${removedMember.name}`,
       details: ['Meals and deposits removed from saved periods'],
       source: 'local'
     });
     renderCurrentPage();
-    showToast(`${member.name} removed.`, { action: { label: 'Undo', fn: () => {
-      state = normalizeState(JSON.parse(snapshot));
+    showToast(`${removedMember.name} removed.`, { action: { label: 'Undo', fn: () => {
+      if (!state.members.some((m) => m.id === removedMember.id)) {
+        const insertAt = Math.min(memberIdx, state.members.length);
+        state.members.splice(insertAt, 0, removedMember);
+      }
+      removedData.forEach(({ periodKey, date, meal, deposit, wdIds, legacyTakenBy }) => {
+        const period = ensurePeriod(periodKey);
+        if (!period.entries[date]) period.entries[date] = { meals: {}, deposits: {}, extra: 0, expense: 0, withdrawals: [] };
+        const entry = period.entries[date];
+        if (meal) { entry.meals = entry.meals || {}; entry.meals[removedMember.id] = meal; }
+        if (deposit) { entry.deposits = entry.deposits || {}; entry.deposits[removedMember.id] = deposit; }
+        if (wdIds.length && Array.isArray(entry.withdrawals)) {
+          const idSet = new Set(wdIds);
+          entry.withdrawals.forEach((w) => { if (idSet.has(w.id)) w.takenBy = removedMember.id; });
+        }
+        if (legacyTakenBy && !Array.isArray(entry.withdrawals)) entry.takenBy = removedMember.id;
+      });
       saveState();
       recordHistoryItem({
         actor: localActorName(),
         category: 'member',
-        title: `Restored member ${member.name}`,
+        title: `Restored member ${removedMember.name}`,
         details: ['Undid member removal'],
         source: 'local'
       });
       renderCurrentPage();
-      showToast(`${member.name} restored.`);
+      showToast(`${removedMember.name} restored.`);
     } } });
   }
 
@@ -2771,6 +2693,7 @@
     round3, calc, periodLabel, getEntry, nonNegative, statusFor, periodDays, download, showToast,
     blockIfRecoveryNeeded, ensurePeriod, dateKey, dateFromKey, periodLen, addDays, sumWithdrawals,
     fmtDate, askConfirm, makeId, saveState, renderCurrentPage, getState: () => state,
+    clearGridBaselines: () => { gridEditBaselines = Object.create(null); },
     dropUnusedPlaceholder, placeholderName: PLACEHOLDER_NAME,
     recordHistory: (item) => recordHistoryItem(Object.assign({ actor: localActorName() }, item))
   });
@@ -2888,7 +2811,9 @@
     if (s.creditCount > 0) summaryParts.push(`${s.creditCount} in credit by ${chatMoney(s.creditTotal)}`);
     if (s.settledCount > 0) summaryParts.push(`${s.settledCount} settled`);
     lines.push(`📌 *Summary:* ${summaryParts.join(' · ') || 'All member balances settled'}`);
-    lines.push(`✓ Cash in hand reconciles with member balances`);
+    lines.push(s.totalExpense > 0 && s.totalMeals === 0
+      ? `⚠️ Expenses recorded without meals — enter meal counts to calculate balances`
+      : `✓ Cash in hand reconciles with member balances`);
     return lines.join('\n');
   }
 
@@ -3470,6 +3395,7 @@
       const ok = await askConfirm({ title: 'Restore this backup?', message: `It has ${next.members.length} members and ${daysCount} days of records. This replaces everything currently saved in this browser.${cloudOn ? ' Cloud sync is on, so this also replaces the shared cloud copy for every device.' : ''}`, confirmLabel: 'Restore', danger: true });
       if (!ok) return;
       if (cloudOn) window.HLCloud.allowMassDelete();
+      gridEditBaselines = Object.create(null);
       storageLoadError = false; rawSavedData = null; state = next; ensurePeriod(state.currentPeriod); saveState();
       recordHistoryItem({
         actor: localActorName(),
@@ -3509,30 +3435,16 @@
   }
 
   function drainPushNotificationHistory() {
-    if (typeof indexedDB === 'undefined') return;
-    try {
-      const req = indexedDB.open('hostel-ledger-notifs', 1);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains('items')) db.createObjectStore('items', { keyPath: 'id' });
+    withNotifStore('readwrite', (store) => {
+      const allReq = store.getAll();
+      allReq.onsuccess = () => {
+        const items = allReq.result;
+        if (Array.isArray(items) && items.length) {
+          recordHistoryBatch(items);
+          store.clear();
+        }
       };
-      req.onsuccess = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains('items')) { db.close(); return; }
-        const tx = db.transaction('items', 'readwrite');
-        const store = tx.objectStore('items');
-        const allReq = store.getAll();
-        allReq.onsuccess = () => {
-          const items = allReq.result;
-          if (Array.isArray(items) && items.length) {
-            recordHistoryBatch(items);
-            store.clear();
-          }
-        };
-        tx.oncomplete = () => db.close();
-        tx.onerror = () => db.close();
-      };
-    } catch (e) { /* ignore */ }
+    });
   }
 
   if (navigator.serviceWorker) {
@@ -3551,7 +3463,10 @@
 
   let lastMealReminderDate = '';
   function checkMealReminder() {
-    if (!needsLateMealReminder()) return;
+    if (!needsLateMealReminder()) {
+      if (activePage === 'overview' && $('#meal-reminder-alert')) renderCurrentPage();
+      return;
+    }
     if (activePage === 'overview' && !$('#meal-reminder-alert')) renderCurrentPage();
     const today = todayKey();
     if (lastMealReminderDate !== today) {

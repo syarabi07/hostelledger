@@ -209,21 +209,23 @@
   }
 
   async function setPreference(key, value) {
-    if (key === 'notifyMealReminder') prefs.notifyMealReminder = !!value;
-    if (key === 'notifySyncUpdates') prefs.notifySyncUpdates = !!value;
-    savePrefs(prefs);
+    const nextPrefs = Object.assign({}, prefs);
+    if (key === 'notifyMealReminder') nextPrefs.notifyMealReminder = !!value;
+    if (key === 'notifySyncUpdates') nextPrefs.notifySyncUpdates = !!value;
 
     const sub = await getActiveSubscription();
     if (sub && window.HLCloud && window.HLCloud.isConnected()) {
       await window.HLCloud.rest('/rest/v1/push_subscriptions?endpoint=eq.' + encodeURIComponent(sub.endpoint), {
         method: 'PATCH',
         body: JSON.stringify({
-          notify_meal_reminder: !!prefs.notifyMealReminder,
-          notify_sync_updates: !!prefs.notifySyncUpdates,
+          notify_meal_reminder: !!nextPrefs.notifyMealReminder,
+          notify_sync_updates: !!nextPrefs.notifySyncUpdates,
           timezone: getTimezone()
         })
       });
     }
+    prefs = nextPrefs;
+    savePrefs(prefs);
     return await getStatus();
   }
 

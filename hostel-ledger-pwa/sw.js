@@ -1,6 +1,6 @@
 /* Hostel Ledger service worker.
-   Bump VERSION whenever you change any file so installed copies update. */
-const VERSION = 'v88';
+   VERSION is stamped automatically from a content hash of cached assets. */
+const VERSION = 'v-69046de1a6';
 const CACHE = 'hostel-ledger-' + VERSION;
 const SHELL = ['./', 'index.html', 'styles.css', 'theme.js', 'storage.js', 'cloud.js', 'push.js', 'app.js', 'xlsx-io.js', 'pdf-export.js', 'pwa.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 const NAV_TIMEOUT = 3500; /* on a slow or flaky connection, open the saved copy instead of waiting */
@@ -10,7 +10,6 @@ const expectsHtml = (urlPath) => urlPath === '/' || urlPath.endsWith('/') || url
 const isValidAssetResponse = (urlPath, res) => res.ok && (expectsHtml(urlPath) || !isHtmlResponse(res));
 
 self.addEventListener('install', (e) => {
-  self.skipWaiting();
   e.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     await Promise.all(SHELL.map(async (u) => {
@@ -56,6 +55,7 @@ self.addEventListener('fetch', (e) => {
           : await netFetch;
         if (res.ok && isHtmlResponse(res)) {
           cache.put('index.html', res.clone());
+          cache.put('./', res.clone());
         }
         return res;
       } catch (err) {
