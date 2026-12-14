@@ -93,7 +93,7 @@
     <div class="modal-head"><h2 id="member-title">Add a member</h2><button class="icon-btn" type="button" id="member-close" aria-label="Close"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
     <div class="modal-body">
       <label class="field-label" for="member-name">Member name</label>
-      <input class="text-input" id="member-name" maxlength="32" placeholder="e.g. User" autocomplete="off" required />
+      <input class="text-input" id="member-name" maxlength="32" placeholder="e.g. Rahim" autocomplete="off" required />
     </div>
     <div class="modal-actions"><button class="btn btn-quiet" type="button" id="member-cancel">Cancel</button><button class="btn btn-primary" type="submit" id="member-save">Add member</button></div>
   </form>
@@ -102,7 +102,13 @@
 <dialog class="modal" id="confirm-dialog" aria-labelledby="confirm-title">
   <form method="dialog">
     <div class="modal-head"><h2 id="confirm-title"></h2><button class="icon-btn" type="submit" value="cancel" aria-label="Close"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-    <div class="modal-body"><p id="confirm-text"></p><div class="confirm-type-wrap" id="confirm-type-wrap" hidden><label class="field-label" id="confirm-type-label" for="confirm-type-input">Type to confirm</label><input class="text-input" id="confirm-type-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Enter confirmation text" /></div></div>
+    <div class="modal-body">
+      <p id="confirm-text"></p>
+      <div class="confirm-type-wrap" id="confirm-type-wrap" hidden>
+        <label class="field-label" id="confirm-type-label" for="confirm-type-input">Type to confirm</label>
+        <input class="text-input" id="confirm-type-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Enter confirmation text" />
+      </div>
+    </div>
     <div class="modal-actions confirm-actions"><button class="btn btn-quiet" type="button" id="confirm-extra" hidden></button><button class="btn btn-danger" type="submit" id="confirm-ok" value="ok"><span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3"/></svg></span><span>Erase</span></button></div>
   </form>
 </dialog>

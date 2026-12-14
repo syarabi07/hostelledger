@@ -13,7 +13,7 @@
   const HISTORY_KEY = 'hostelLedgerHistory_v1';
   const MAX_HISTORY_ITEMS = 400;
   const PLACEHOLDER_ID = 'member_user';
-  const PLACEHOLDER_NAME = 'User';
+  const PLACEHOLDER_NAME = 'Demo User';
   const $ = (sel, scope = document) => scope.querySelector(sel);
   const root = $('#page-root');
   const periodPicker = $('#period-picker');
@@ -184,7 +184,12 @@
     const seen = new Set();
     const members = raw.members
       .filter((m) => m && typeof m.name === 'string' && m.name.trim())
-      .map((m) => ({ id: String(m.id || makeId()), name: m.name.trim().slice(0, 32) }))
+      .map((m) => {
+        const id = String(m.id || makeId());
+        const rawName = m.name.trim().slice(0, 32);
+        const name = id === PLACEHOLDER_ID && rawName === 'User' ? PLACEHOLDER_NAME : rawName;
+        return { id, name };
+      })
       .filter((m) => (seen.has(m.id) ? false : seen.add(m.id)));
     if (!members.length) throw new Error('The backup has no members.');
     const periods = {};
@@ -415,6 +420,7 @@
     onStatus: (text, cls) => {
       cloudStatus = { text: text || '', cls: cls || '' };
       updateSaveChip();
+      refreshOverviewAlerts(true);
     },
     onSyncedToast: (msg) => showToast(msg, { duration: 6000 }),
     onHistory: (items) => recordHistoryBatch(items),
@@ -436,6 +442,7 @@
     if (storageLoadError) {
       storageOK = false;
       updateSaveChip();
+      refreshOverviewAlerts(true);
       return false;
     }
     try {
@@ -446,18 +453,13 @@
       console.error(err);
     }
     updateSaveChip();
+    refreshOverviewAlerts(true);
     return storageOK;
   }
 
   function storageEngineLabel() {
     const info = window.HLStorage && window.HLStorage.getEngineInfo ? window.HLStorage.getEngineInfo() : null;
     return info && info.idbAvailable ? 'IndexedDB · Offline ready' : 'Browser storage';
-  }
-  function saveText() {
-    if (storageLoadError) return 'Saved data needs recovery';
-    if (!storageOK) return 'Not saved - download a backup';
-    if (window.HLCloud && window.HLCloud.isConnected() && cloudStatus.text) return cloudStatus.text;
-    return 'Saved on this device';
   }
   function blockIfRecoveryNeeded() {
     if (!storageLoadError) return false;
@@ -621,7 +623,18 @@
   }
   const dayLabel = (date) => fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' });
 
-  /* ---------------- Toast / confirm ---------------- */
+  /* ---------------- Clipboard & Toast / confirm ---------------- */
+  async function copyText(text) {
+    try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (e) { /* fall through */ }
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.className = 'clipboard-helper'; ta.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+
   function showToast(message, opts = {}) {
     const t = $('#toast'), btn = $('#toast-action');
     $('#toast-text').textContent = message;
@@ -707,10 +720,27 @@
         }
       }
 
+      let copyTimer = 0;
+
+      const performCopyAndFill = async (ev) => {
+        if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+        if (!requiredText) return;
+        await copyText(requiredText);
+        showToast(`Copied "${requiredText}" to clipboard.`);
+      };
+
       typeWrap.hidden = !requiredText;
       typeInput.value = '';
       if (confirmationPromptHtml) $('#confirm-type-label').innerHTML = confirmationPromptHtml;
       else $('#confirm-type-label').textContent = confirmationPrompt;
+
+      const phraseBadge = $('#confirm-type-label strong');
+      if (phraseBadge && requiredText) {
+        phraseBadge.classList.add('confirm-copy-badge');
+        phraseBadge.setAttribute('title', `Click to copy "${requiredText}"`);
+        phraseBadge.onclick = performCopyAndFill;
+      }
+
       ok.disabled = !!requiredText;
       typeInput.oninput = () => { ok.disabled = !matches(); };
       typeInput.onkeydown = (event) => {
@@ -721,11 +751,17 @@
 
       confirmDialog.returnValue = '';
       confirmDialog.addEventListener('close', () => {
+        clearTimeout(copyTimer);
         const accepted = confirmDialog.returnValue === 'ok' && matches();
         typeInput.oninput = null;
         typeInput.onkeydown = null;
         typeInput.value = '';
         if (extra) extra.onclick = null;
+        const phrase = $('#confirm-type-label strong');
+        if (phrase) {
+          phrase.onclick = null;
+          phrase.classList.remove('confirm-copy-badge');
+        }
         resolve(confirmDialog.returnValue === 'alt' ? 'alt' : accepted);
       }, { once: true });
       resetDialogState(confirmDialog);
@@ -796,9 +832,26 @@
     const cloudOnNow = !!(window.HLCloud && window.HLCloud.isConnected());
     if (cloudOnNow) {
       const pending = window.HLCloud.pendingCount();
-      if (pending > 0 && (cloudStatus.cls === 'error' || cloudStatus.cls === 'offline')) alerts.push(`<div class="alert info">${icon('info')}<div class="grow"><b>${pending} change${pending === 1 ? '' : 's'} not in the cloud yet.</b> They’re safe on this device and will upload when the connection is back.</div><button class="btn btn-sm btn-quiet" data-action="supabase-sync">Sync now</button></div>`);
+      const isBrowserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (pending > 0 && cloudStatus.cls === 'offline' && isBrowserOffline) {
+        alerts.push(`<div class="alert info">${icon('info')}<div class="grow"><b>${pending} change${pending === 1 ? '' : 's'} not in the cloud yet.</b> They’re safe on this device and will upload automatically when you’re back online.</div></div>`);
+      } else if (cloudStatus.cls === 'error' && cloudStatus.text && cloudStatus.text !== 'Saved data needs recovery' && cloudStatus.text !== 'Cloud error — will retry') {
+        if (cloudStatus.text === 'Session expired — reconnect') {
+          alerts.push(`<div class="alert warn">${icon('alert')}<div class="grow"><b>Cloud sync session expired.</b> Reconnect in Settings to resume automatic syncing.</div><button class="btn btn-sm btn-quiet" data-action="go-settings">Open settings</button></div>`);
+        } else {
+          alerts.push(`<div class="alert warn">${icon('alert')}<div class="grow"><b>${esc(cloudStatus.text)}.</b>${pending > 0 ? ` ${pending} change${pending === 1 ? '' : 's'} waiting to upload.` : ''}</div><button class="btn btn-sm btn-quiet" data-action="supabase-sync">Sync now</button></div>`);
+        }
+      }
     }
     return alerts.join('');
+  }
+
+  function refreshOverviewAlerts(animate = true) {
+    if (activePage !== 'overview') return;
+    const alertsEl = $('#ov-alerts');
+    if (!alertsEl) return;
+    const alertsHtml = overviewAlertsHtml(calc());
+    setHtmlChanged(alertsEl, alertsHtml, 'sig', alertsHtml, animate && !!alertsHtml);
   }
 
   function overviewStarterHtml(entriesHere) {
@@ -1746,7 +1799,7 @@
         </article>
       </section>
       <section class="card danger-zone"><h2>Start over</h2><p id="settings-danger-desc">${dangerDescHtml}</p>
-        <div class="setting-row"><div><strong>Erase all data</strong><span>Leaves one placeholder member named User and an empty ledger.</span></div><button class="btn btn-danger btn-sm" data-action="reset-all">${icon('trash')}Erase everything</button></div></section>`;
+        <div class="setting-row"><div><strong>Erase all data</strong><span>Leaves one placeholder member named ${esc(PLACEHOLDER_NAME)} and an empty ledger.</span></div><button class="btn btn-danger btn-sm" data-action="reset-all">${icon('trash')}Erase everything</button></div></section>`;
     const alertsEl = $('#settings-alerts');
     if (alertsEl) alertsEl.dataset.sig = alertsHtml;
     const cloudCardEl = $('#settings-cloud-card');
@@ -2543,9 +2596,9 @@
   $('#member-close').addEventListener('click', () => closeDialogSmooth(memberDialog));
   $('#member-cancel').addEventListener('click', () => closeDialogSmooth(memberDialog));
 
-  /* The starter member "User" is only a placeholder: once real members arrive and it holds no figures, it goes away. */
+  /* The starter member "Demo User" is only a placeholder: once real members arrive and it holds no figures, it goes away. */
   function dropUnusedPlaceholder() {
-    const ph = state.members.find((m) => m.id === PLACEHOLDER_ID && m.name === PLACEHOLDER_NAME);
+    const ph = state.members.find((m) => m.id === PLACEHOLDER_ID && (m.name === PLACEHOLDER_NAME || m.name === 'User'));
     if (!ph) return false;
     const used = Object.values(state.periods).some((p) => Object.values((p && p.entries) || {}).some((e) =>
       (e.meals && e.meals[ph.id]) || (e.deposits && e.deposits[ph.id]) || (Array.isArray(e.withdrawals) && e.withdrawals.some((w) => w.takenBy === ph.id))));
@@ -2711,17 +2764,6 @@
     } catch (err) {
       showToast(err.message || 'Could not generate PDF.', { error: true });
     }
-  }
-
-  async function copyText(text) {
-    try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch (e) { /* fall through */ }
-    const ta = document.createElement('textarea');
-    ta.value = text; ta.className = 'clipboard-helper'; ta.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(ta); ta.select();
-    let ok = false;
-    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-    ta.remove();
-    return ok;
   }
 
   function buildSummaryText() {
@@ -3008,6 +3050,7 @@
       else if (a === 'go-log') switchPage('log');
       else if (a === 'go-members') switchPage('members');
       else if (a === 'go-history') switchPage('history');
+      else if (a === 'go-settings') switchPage('settings');
       else if (a === 'clear-history') {
         const ok = await askConfirm({
           title: 'Clear activity history?',

@@ -78,8 +78,10 @@
         if (!msg || msg.sender === TAB_ID || typeof msg.key !== 'string') return;
         if (msg.value === null || msg.value === undefined) {
           mem.delete(msg.key);
+          safeLocalRemove(msg.key);
         } else {
           mem.set(msg.key, String(msg.value));
+          safeLocalSet(msg.key, String(msg.value));
         }
         listeners.forEach((fn) => {
           try { fn(msg.key, msg.value === null || msg.value === undefined ? null : String(msg.value)); } catch (_) { /* ignore */ }
@@ -226,6 +228,7 @@
           if (!row || typeof row.key !== 'string' || typeof row.value !== 'string') return;
           idbKeys.add(row.key);
           mem.set(row.key, row.value);
+          safeLocalSet(row.key, row.value);
         });
 
         /* Migrate any legacy localStorage keys that are not yet in IndexedDB. */
