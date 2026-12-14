@@ -77,15 +77,14 @@
   let logFilter = 'all';
   let memberFilter = 'all';
   let historyFilter = 'all';
+  let historyPersonFilter = 'all';
   let activeChartDate = null;
   let editingMemberId = null;
   let entryDate = null;
-  let gridEditBaselines = Object.create(null);
   let storageOK = true;
   let storageLoadError = false;
   let rawSavedData = null;
   let toastTimer = null;
-  let gridToastTimer = null;
   let pageEnterTimer = null;
   let pageLeaveTimer = null;
   let pageNavSeq = 0;
@@ -367,31 +366,6 @@
     return JSON.stringify(oldE || {}) === JSON.stringify(newE || {}) ? [] : [`Updated ${dayLabel(date)}`];
   }
 
-  function flushGridBaseline(date) {
-    if (!date || !gridEditBaselines[date]) return;
-    const before = gridEditBaselines[date];
-    delete gridEditBaselines[date];
-    const after = snapshotEntry(getEntry(date));
-    const details = describeLocalDayDiff(date, before, after);
-    if (!details.length) return;
-    const hadAny = entryHasActivity(before);
-    const hasAny = entryHasActivity(after);
-    const label = dayLabel(date);
-    const title = !hasAny ? `Cleared ${label}` : hadAny ? `Updated ${label}` : `Added ${label}`;
-    recordHistoryItem({
-      actor: localActorName(),
-      category: 'entry',
-      title,
-      details,
-      date,
-      source: 'local'
-    });
-  }
-
-  function flushAllGridBaselines() {
-    Object.keys(gridEditBaselines).forEach(flushGridBaseline);
-  }
-
   let pushStatus = null;
   let pushBusy = false;
   async function refreshPushStatus(rerenderIfSettings = false) {
@@ -409,13 +383,12 @@
   const cloudAdapter = {
     getState: () => state,
     applyRemote: (newState) => {
-      gridEditBaselines = Object.create(null);
       state = normalizeState(newState);
       ensurePeriod(state.currentPeriod);
       saveState(true);
       renderCurrentPage();
     },
-    isBusy: () => entryDialog.open || memberDialog.open || confirmDialog.open || !!(document.activeElement && root.contains(document.activeElement) && document.activeElement.matches('input.cell')),
+    isBusy: () => entryDialog.open || memberDialog.open || confirmDialog.open,
     canSync: () => !storageLoadError,   /* never sync while the saved data is unreadable */
     onStatus: (text, cls) => {
       cloudStatus = { text: text || '', cls: cls || '' };
@@ -1120,9 +1093,10 @@
     return `${s.activeDays} active of ${total} day${total === 1 ? '' : 's'}`;
   }
 
-  function logInput(kind, date, member, value, label) {
-    const v = nonNegative(value) > 0 ? String(value) : '';
-    return `<input class="cell ${kind === 'meal' ? '' : 'money'}" type="text" inputmode="decimal" autocomplete="off" placeholder="–" value="${v}" data-kind="${kind}" data-date="${date}" ${member ? `data-member="${esc(member)}"` : ''} data-col="${kind}:${esc(member || '')}" aria-label="${esc(label)}, ${esc(dayLabel(date))}" />`;
+  function logCellHtml(kind, date, member, value) {
+    const n = nonNegative(value);
+    const text = n > 0 ? (kind === 'meal' ? num(n) : money(n)) : '–';
+    return `<span class="log-cell-val${kind === 'meal' ? '' : ' money'}${n > 0 ? '' : ' is-empty'}" data-cell="${kind}" data-date="${date}"${member ? ` data-member="${esc(member)}"` : ''}>${text}</span>`;
   }
 
   const dailyLogColSig = () => state.members.map((m) => m.id).join(',');
@@ -1142,15 +1116,15 @@
     const date = s.days[i];
     const e = getEntry(date), d = s.daily[i];
     const isToday = date === today;
-    const meals = state.members.map((m) => `<td>${logInput('meal', date, m.id, e.meals[m.id], `${m.name} meals`)}</td>`).join('');
-    const deps = state.members.map((m, k) => `<td${k === 0 ? ' class="sep"' : ''}>${logInput('deposit', date, m.id, e.deposits[m.id], `${m.name} deposit`)}</td>`).join('');
+    const meals = state.members.map((m) => `<td>${logCellHtml('meal', date, m.id, e.meals[m.id])}</td>`).join('');
+    const deps = state.members.map((m, k) => `<td${k === 0 ? ' class="sep"' : ''}>${logCellHtml('deposit', date, m.id, e.deposits[m.id])}</td>`).join('');
     return `<tr class="${isToday ? 'is-today' : ''}" data-row-date="${date}">
-      <th class="date-col" scope="row"><button class="date-btn" data-action="edit-day" data-date="${date}" title="Edit this whole day"><b data-date-label>${esc(dayLabel(date))}</b><small><span data-day-num>Day ${i + 1}</span><span class="today" data-today-badge${isToday ? '' : ' hidden'}>Today</span></small></button></th>
+      <th class="date-col" scope="row"><div class="date-btn date-static"><b data-date-label>${esc(dayLabel(date))}</b><small><span data-day-num>Day ${i + 1}</span><span class="today" data-today-badge${isToday ? '' : ' hidden'}>Today</span></small></div></th>
       ${meals}<td class="calc"><span data-out="meals" data-date="${date}">${d.meals ? num(d.meals) : '–'}</span></td>
-      ${deps}<td>${logInput('extra', date, null, e.extra, 'Extra deposit')}</td>
+      ${deps}<td>${logCellHtml('extra', date, null, e.extra)}</td>
       <td class="calc"><span data-out="deposits" data-date="${date}">${d.deposits ? money(d.deposits) : '–'}</span></td>
-      <td class="sep">${logInput('expense', date, null, e.expense, 'Kitchen expense')}</td>
-      <td class="calc cash-taken-cell"><button type="button" class="cash-taken-edit" data-action="edit-day" data-date="${date}" aria-label="Manage ${e.withdrawals.length} cash withdrawals for ${esc(dayLabel(date))}"><span data-out="cashTaken" data-date="${date}">${d.cashTaken ? money(d.cashTaken) : '–'}</span><small data-wd-count="${date}">${e.withdrawals.length ? `${e.withdrawals.length} record${e.withdrawals.length === 1 ? '' : 's'}` : 'Add'}</small></button></td>
+      <td class="sep">${logCellHtml('expense', date, null, e.expense)}</td>
+      <td class="calc cash-taken-cell"><div class="cash-taken-view"><span data-out="cashTaken" data-date="${date}">${d.cashTaken ? money(d.cashTaken) : '–'}</span><small data-wd-count="${date}"${e.withdrawals.length ? '' : ' hidden'}>${e.withdrawals.length ? `${e.withdrawals.length} record${e.withdrawals.length === 1 ? '' : 's'}` : ''}</small></div></td>
       <td class="taken-by" data-taker="${date}">${esc(formatTakerText(e.withdrawals))}</td>
       <td class="bal ${d.balance < 0 ? 'negative' : ''}"><span data-out="balance" data-date="${date}">${d.hasActivity ? money(d.balance) : '–'}</span></td></tr>`;
   }
@@ -1169,8 +1143,6 @@
 
     tr.dataset.rowDate = date;
     tr.classList.toggle('is-today', isToday);
-    const dateBtn = tr.querySelector('.date-btn');
-    if (dateBtn) dateBtn.dataset.date = date;
     setTextChanged(tr.querySelector('[data-date-label]'), dayLabel(date), animate);
     setTextChanged(tr.querySelector('[data-day-num]'), `Day ${dayIdx + 1}`, animate);
     const todayBadge = tr.querySelector('[data-today-badge]');
@@ -1180,24 +1152,17 @@
       if (wasHidden && isToday && animate) pulseChangedNode(todayBadge);
     }
 
-    tr.querySelectorAll('input.cell[data-kind]').forEach((inp) => {
-      const kind = inp.dataset.kind;
-      const memberId = inp.dataset.member || '';
-      inp.dataset.date = date;
-      const baseLabel = kind === 'meal' ? `${memberById.get(memberId) || ''} meals`
-        : kind === 'deposit' ? `${memberById.get(memberId) || ''} deposit`
-        : kind === 'extra' ? 'Extra deposit'
-        : 'Kitchen expense';
-      inp.setAttribute('aria-label', `${baseLabel}, ${dayLabel(date)}`);
-      if (document.activeElement === inp) return;
+    tr.querySelectorAll('[data-cell]').forEach((cell) => {
+      const kind = cell.dataset.cell;
+      const memberId = cell.dataset.member || '';
+      cell.dataset.date = date;
       const rawVal = kind === 'meal' ? e.meals[memberId]
         : kind === 'deposit' ? e.deposits[memberId]
         : e[kind];
-      const nextStr = nonNegative(rawVal) > 0 ? String(rawVal) : '';
-      if (inp.value !== nextStr) {
-        inp.value = nextStr;
-        if (animate) pulseChangedNode(inp);
-      }
+      const n = nonNegative(rawVal);
+      const nextText = n > 0 ? (kind === 'meal' ? num(n) : money(n)) : '–';
+      cell.classList.toggle('is-empty', n <= 0);
+      setTextChanged(cell, nextText, animate);
     });
 
     const outMeals = tr.querySelector('[data-out="meals"]');
@@ -1210,11 +1175,6 @@
       outDeps.dataset.date = date;
       setTextChanged(outDeps, d.deposits ? money(d.deposits) : '–', animate);
     }
-    const wdBtn = tr.querySelector('.cash-taken-edit');
-    if (wdBtn) {
-      wdBtn.dataset.date = date;
-      wdBtn.setAttribute('aria-label', `Manage ${e.withdrawals.length} cash withdrawals for ${dayLabel(date)}`);
-    }
     const outTaken = tr.querySelector('[data-out="cashTaken"]');
     if (outTaken) {
       outTaken.dataset.date = date;
@@ -1223,7 +1183,8 @@
     const wdCountEl = tr.querySelector('[data-wd-count]');
     if (wdCountEl) {
       wdCountEl.dataset.wdCount = date;
-      setTextChanged(wdCountEl, e.withdrawals.length ? `${e.withdrawals.length} record${e.withdrawals.length === 1 ? '' : 's'}` : 'Add', animate);
+      wdCountEl.hidden = e.withdrawals.length === 0;
+      setTextChanged(wdCountEl, e.withdrawals.length ? `${e.withdrawals.length} record${e.withdrawals.length === 1 ? '' : 's'}` : '', animate);
     }
     const takerEl = tr.querySelector('[data-taker]');
     if (takerEl) {
@@ -1288,7 +1249,7 @@
     const sig = dailyLogStructureSig(s);
     const hasRows = s.days.some((_, i) => logFilter === 'all' || s.daily[i].hasActivity);
     root.innerHTML = `
-      <section class="page-heading"><div><h1>Daily log</h1><p>Type straight into the grid, or tap a date to fill in a whole day at once. Everything saves as you go.</p></div>
+      <section class="page-heading"><div><h1>Daily log</h1><p>Read-only daily ledger for this period. Use Record entry to add, edit, or delete records.</p></div>
         <div class="heading-actions"><button class="btn btn-quiet" data-action="import-file">${icon('upload')}Import Excel</button><button class="btn btn-quiet" data-action="export-excel">${icon('download')}Export Excel</button></div></section>
       <section class="summary-strip summary-metrics card" aria-label="Daily log summary">
         <div class="summary-metric"><span>Total meals</span><strong id="ls-meals">${num(s.totalMeals)}</strong></div>
@@ -1316,31 +1277,6 @@
       wrap.dataset.emptyFilter = hasRows ? '' : logFilter;
     }
     root.dataset.page = 'log';
-  }
-
-  function updateLogComputed(animate = false) {
-    const s = calc();
-    const set = (sel, text) => setTextChanged(root.querySelector(sel), text, animate);
-    const memberById = new Map(state.members.map((m) => [m.id, m.name]));
-    s.daily.forEach((d) => {
-      set(`[data-out="meals"][data-date="${d.date}"]`, d.meals ? num(d.meals) : '–');
-      set(`[data-out="deposits"][data-date="${d.date}"]`, d.deposits ? money(d.deposits) : '–');
-      const b = root.querySelector(`[data-out="balance"][data-date="${d.date}"]`);
-      if (b) {
-        b.parentElement.classList.toggle('negative', d.balance < 0);
-        setTextChanged(b, d.hasActivity ? money(d.balance) : '–', animate);
-      }
-      set(`[data-out="cashTaken"][data-date="${d.date}"]`, d.cashTaken ? money(d.cashTaken) : '–');
-      set(`[data-taker="${d.date}"]`, formatTakerText(d.withdrawals, memberById));
-    });
-    set('#ls-meals', num(s.totalMeals)); set('#ls-deposits', money(s.totalDeposits)); set('#ls-meal-rate', money(s.mealRate, true));
-    set('#log-active-summary', activeDaysText(s));
-    set('#log-active-count', String(s.activeDays));
-    set('#lt-meals', num(s.totalMeals)); set('#lt-extra', money(s.totalExtra)); set('#lt-dep', money(s.totalDeposits)); set('#lt-exp', money(s.totalExpense)); set('#lt-taken', money(s.totalCashTaken)); set('#lt-bal', money(s.balanceInHand));
-    state.members.forEach((m) => {
-      set(`[data-tot-meals="${CSS.escape(m.id)}"]`, num(s.memberTotals[m.id].meals));
-      set(`[data-tot-deps="${CSS.escape(m.id)}"]`, money(s.memberTotals[m.id].deposits));
-    });
   }
 
   function syncDailyLogInPlace(animate = true, { smoothLeave = false } = {}) {
@@ -1886,7 +1822,30 @@
     return { cls: 'cat-sync', label: 'Cloud sync' };
   }
 
+  function historyPeopleOptions() {
+    if (window.HLHistoryUtils && typeof window.HLHistoryUtils.collectPeopleOptions === 'function') {
+      return window.HLHistoryUtils.collectPeopleOptions(historyLog, state.members);
+    }
+    return state.members.map((m) => ({ value: m.name, label: m.name }));
+  }
+
+  function historyPersonOptionsHtml() {
+    const opts = historyPeopleOptions();
+    if (historyPersonFilter !== 'all' && !opts.some((o) => o.value.toLowerCase() === historyPersonFilter.toLowerCase())) {
+      opts.push({ value: historyPersonFilter, label: historyPersonFilter });
+    }
+    return `<option value="all"${historyPersonFilter === 'all' ? ' selected' : ''}>All people</option>` +
+      opts.map((o) => `<option value="${esc(o.value)}"${historyPersonFilter.toLowerCase() === o.value.toLowerCase() ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
+  }
+
+  function hasActiveHistoryFilter() {
+    return historyFilter !== 'all' || historyPersonFilter !== 'all';
+  }
+
   function filteredHistoryItems() {
+    if (window.HLHistoryUtils && typeof window.HLHistoryUtils.filterHistoryItems === 'function') {
+      return window.HLHistoryUtils.filterHistoryItems(historyLog, historyFilter, historyPersonFilter);
+    }
     if (historyFilter === 'all') return historyLog;
     if (historyFilter === 'sync') return historyLog.filter((x) => x.category === 'sync' || x.category === 'reminder' || x.category === 'backup' || x.source === 'push');
     return historyLog.filter((x) => x.category === historyFilter);
@@ -1905,7 +1864,10 @@
       const msg = historyLog.length
         ? 'Switch back to all history to view every event.'
         : 'All meal updates, deposits, expenses, member changes, sync alerts, and reminders will appear here with exact date and time.';
-      return `<div class="empty"><strong>${esc(title)}</strong><p>${esc(msg)}</p></div>`;
+      const actions = historyLog.length
+        ? '<div class="empty-actions"><button type="button" class="btn btn-quiet btn-sm" data-action="reset-history">Show all history</button></div>'
+        : '';
+      return `<div class="empty"><strong>${esc(title)}</strong><p>${esc(msg)}</p>${actions}</div>`;
     }
     const groups = [];
     const groupMap = new Map();
@@ -1963,24 +1925,31 @@
     setTextChanged($('#history-filter-unit'), historyLog.length === 1 ? 'event' : 'events', false);
     const resetLink = $('#history-reset-link');
     if (resetLink) {
-      const showReset = historyFilter !== 'all';
+      const showReset = hasActiveHistoryFilter();
       resetLink.classList.toggle('is-visible', showReset);
       if (showReset) { resetLink.removeAttribute('tabindex'); resetLink.removeAttribute('aria-hidden'); }
       else { resetLink.setAttribute('tabindex', '-1'); resetLink.setAttribute('aria-hidden', 'true'); }
     }
   }
 
-  function applyHistoryFilter(nextFilter) {
-    const normalized = nextFilter || 'all';
-    const tl = $('#history-timeline');
-    if (historyFilter === normalized && tl && !tl.classList.contains('is-leaving')) return;
-    historyFilter = normalized;
-    historyFilterSeq += 1;
-    clearTimeout(historyLeaveTimer);
-    historyLeaveTimer = 0;
+  function syncHistoryControlsUi() {
     root.querySelectorAll('.history-toolbar [data-history-filter]').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.historyFilter === historyFilter));
     });
+    const personSel = $('#history-person-select');
+    if (personSel) {
+      const optsHtml = historyPersonOptionsHtml();
+      if (personSel.dataset.sig !== optsHtml) {
+        personSel.dataset.sig = optsHtml;
+        personSel.innerHTML = optsHtml;
+      }
+      const matchedOpt = Array.from(personSel.options).find((o) => o.value.toLowerCase() === historyPersonFilter.toLowerCase());
+      personSel.value = matchedOpt ? matchedOpt.value : 'all';
+    }
+  }
+
+  function refreshHistoryTimelineTransition() {
+    const tl = $('#history-timeline');
     if (!tl || !$('#history-filter-meta')) { renderCurrentPage(); return; }
     const items = filteredHistoryItems();
     const timelineHtml = historyTimelineHtml(items);
@@ -2003,10 +1972,37 @@
     }, 145);
   }
 
+  function applyHistoryFilter(nextFilter, { resetPerson = false } = {}) {
+    const normalized = nextFilter || 'all';
+    const nextPerson = resetPerson ? 'all' : historyPersonFilter;
+    const tl = $('#history-timeline');
+    if (historyFilter === normalized && historyPersonFilter === nextPerson && tl && !tl.classList.contains('is-leaving')) return;
+    historyFilter = normalized;
+    historyPersonFilter = nextPerson;
+    historyFilterSeq += 1;
+    clearTimeout(historyLeaveTimer);
+    historyLeaveTimer = 0;
+    syncHistoryControlsUi();
+    refreshHistoryTimelineTransition();
+  }
+
+  function applyHistoryPersonFilter(nextPerson) {
+    const normalized = String(nextPerson || '').trim() || 'all';
+    const tl = $('#history-timeline');
+    if (historyPersonFilter === normalized && tl && !tl.classList.contains('is-leaving')) return;
+    historyPersonFilter = normalized;
+    historyFilterSeq += 1;
+    clearTimeout(historyLeaveTimer);
+    historyLeaveTimer = 0;
+    syncHistoryControlsUi();
+    refreshHistoryTimelineTransition();
+  }
+
   function renderHistory() {
-    flushAllGridBaselines();
     const items = filteredHistoryItems();
     const timelineHtml = historyTimelineHtml(items);
+    const personOptionsHtml = historyPersonOptionsHtml();
+    const showReset = hasActiveHistoryFilter();
     const filters = [
       ['all', 'All'],
       ['entry', 'Meals & money'],
@@ -2022,16 +2018,24 @@
       </section>
       <section class="history-filter-strip" aria-label="Filter activity history">
         <div class="history-toolbar">
-          <div class="seg" role="group" aria-label="Filter history">
-            ${filters.map(([key, label]) => `<button type="button" data-history-filter="${key}" aria-pressed="${historyFilter === key}">${label}</button>`).join('')}
+          <div class="history-controls-row">
+            <div class="seg" role="group" aria-label="Filter history">
+              ${filters.map(([key, label]) => `<button type="button" data-history-filter="${key}" aria-pressed="${historyFilter === key}">${label}</button>`).join('')}
+            </div>
+            <div class="history-person-wrap">
+              <label class="history-person-label" for="history-person-select">Person</label>
+              <select class="text-input history-person-select" id="history-person-select" aria-label="Filter history by person">${personOptionsHtml}</select>
+            </div>
           </div>
           <div class="history-filter-meta" id="history-filter-meta">
             <span class="history-count" id="history-count">Showing <b id="history-filter-count">${items.length}</b> of <span id="history-filter-total">${historyLog.length}</span> <span id="history-filter-unit">event${historyLog.length === 1 ? '' : 's'}</span></span>
-            <button type="button" class="link-btn history-reset-link${historyFilter !== 'all' ? ' is-visible' : ''}" id="history-reset-link" data-history-filter="all"${historyFilter === 'all' ? ' tabindex="-1" aria-hidden="true"' : ''}>Show all history</button>
+            <button type="button" class="link-btn history-reset-link${showReset ? ' is-visible' : ''}" id="history-reset-link" data-action="reset-history"${showReset ? '' : ' tabindex="-1" aria-hidden="true"'}>Show all history</button>
           </div>
         </div>
       </section>
       <div class="history-timeline-wrap" id="history-timeline">${timelineHtml}</div>`;
+    const personSel = $('#history-person-select');
+    if (personSel) personSel.dataset.sig = personOptionsHtml;
     const tl = $('#history-timeline');
     if (tl) tl.dataset.sig = timelineHtml;
     root.dataset.page = 'history';
@@ -2042,9 +2046,7 @@
     const timelineHtml = historyTimelineHtml(items);
     const clearBtn = $('#history-clear-btn');
     if (clearBtn) clearBtn.hidden = !historyLog.length;
-    root.querySelectorAll('.history-toolbar [data-history-filter]').forEach((b) => {
-      b.setAttribute('aria-pressed', String(b.dataset.historyFilter === historyFilter));
-    });
+    syncHistoryControlsUi();
     historyMetaUpdate(items.length, animate);
     setHtmlChanged($('#history-timeline'), timelineHtml, 'sig', timelineHtml, animate);
   }
@@ -2151,7 +2153,6 @@
   }
 
   function switchPage(page) {
-    flushAllGridBaselines();
     if (page === activePage) {
       window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
       return;
@@ -2183,7 +2184,6 @@
 
   function setPeriod(key) {
     if (key === state.currentPeriod) return;
-    flushAllGridBaselines();
     state.currentPeriod = key;
     ensurePeriod(key);
     saveState(true);
@@ -2434,7 +2434,6 @@
   }
   function commitEntry() {
     if (blockIfRecoveryNeeded()) return false;
-    delete gridEditBaselines[entryDate];
     const before = snapshotEntry(getEntry(entryDate));
     const fields = entryInputs();
     fields.filter((i) => !['withdrawal-amount', 'withdrawal-taker'].includes(i.dataset.f))
@@ -2730,7 +2729,6 @@
     round3, calc, periodLabel, getEntry, nonNegative, statusFor, periodDays, download, showToast,
     blockIfRecoveryNeeded, ensurePeriod, dateKey, dateFromKey, periodLen, addDays, sumWithdrawals,
     fmtDate, askConfirm, makeId, saveState, renderCurrentPage, getState: () => state,
-    clearGridBaselines: () => { gridEditBaselines = Object.create(null); },
     dropUnusedPlaceholder, placeholderName: PLACEHOLDER_NAME,
     recordHistory: (item) => recordHistoryItem(Object.assign({ actor: localActorName() }, item))
   });
@@ -3051,6 +3049,7 @@
       else if (a === 'go-members') switchPage('members');
       else if (a === 'go-history') switchPage('history');
       else if (a === 'go-settings') switchPage('settings');
+      else if (a === 'reset-history') applyHistoryFilter('all', { resetPerson: true });
       else if (a === 'clear-history') {
         const ok = await askConfirm({
           title: 'Clear activity history?',
@@ -3120,8 +3119,9 @@
             window.HLCloud.disconnect();
           }
           pushStatus = null;
-          gridEditBaselines = Object.create(null);
           clearHistory();
+          historyFilter = 'all';
+          historyPersonFilter = 'all';
           storageLoadError = false; rawSavedData = null; state = initialState(); ensurePeriod(state.currentPeriod); saveState();
           const prevPage = activePage;
           activePage = 'overview';
@@ -3266,44 +3266,13 @@
     }
   }
 
-  /* Grid typing: sanitize, save, and refresh totals without re-rendering. */
-  root.addEventListener('input', (ev) => {
-    const i = ev.target.closest('input[data-kind][data-date]');
-    if (!i) return;
-    if (blockIfRecoveryNeeded()) { renderCurrentPage(); return; }
-    const editedDate = i.dataset.date;
-    if (!gridEditBaselines[editedDate]) gridEditBaselines[editedDate] = snapshotEntry(getEntry(editedDate));
-    const c = cleanTyped(i.value);
-    if (c !== i.value) i.value = c;
-    setEntryValue(editedDate, i.dataset.kind, i.dataset.member || null, i.value);
-    saveState();
-    updateLogComputed();
-    /* typing saves on every keystroke; confirm once, shortly after the person pauses */
-    clearTimeout(gridToastTimer);
-    gridToastTimer = setTimeout(() => {
-      flushGridBaseline(editedDate);
-      const actor = localActorName();
-      showToast(`Saved ${fmtDate(editedDate, { weekday: 'short', day: 'numeric', month: 'short' })} · Done by ${actor}.`);
-    }, 1200);
-  });
   root.addEventListener('mouseover', (ev) => {
     const col = ev.target.closest('.bars .col[data-chart-date]');
     if (col && col.dataset.chartDate !== activeChartDate) focusChartBar(col.dataset.chartDate);
   });
-  root.addEventListener('focusin', (ev) => {
-    if (ev.target.matches('input.cell')) {
-      const d = ev.target.dataset.date;
-      if (d && !gridEditBaselines[d]) gridEditBaselines[d] = snapshotEntry(getEntry(d));
-      ev.target.select();
-    }
-  });
-  root.addEventListener('focusout', (ev) => {
-    if (!ev.target.matches('input.cell')) return;
-    const d = ev.target.dataset.date;
-    if (!d || !gridEditBaselines[d]) return;
-    const next = ev.relatedTarget;
-    if (next && next.matches && next.matches('input.cell') && next.dataset.date === d) return;
-    flushGridBaseline(d);
+  root.addEventListener('change', (ev) => {
+    const personSel = ev.target.closest('#history-person-select');
+    if (personSel) applyHistoryPersonFilter(personSel.value || 'all');
   });
   root.addEventListener('keydown', (ev) => {
     const inReadout = ev.target.closest('#chart-readout');
@@ -3314,16 +3283,7 @@
       const idx = s.daily.findIndex((d) => d.date === activeChartDate);
       const next = s.daily[Math.max(0, Math.min(s.daily.length - 1, (idx >= 0 ? idx : 0) + delta))];
       if (next) focusChartBar(next.date, delta);
-      return;
     }
-    const i = ev.target.closest('input.cell');
-    if (!i) return;
-    const dir = ev.key === 'Enter' || ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowUp' ? -1 : 0;
-    if (!dir) return;
-    ev.preventDefault();
-    const col = Array.from(root.querySelectorAll('input.cell')).filter((x) => x.dataset.col === i.dataset.col);
-    const next = col[col.indexOf(i) + (ev.shiftKey && ev.key === 'Enter' ? -dir : dir)];
-    if (next) { next.focus(); next.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   });
 
   root.addEventListener('click', (ev) => {
@@ -3412,7 +3372,6 @@
       const ok = await askConfirm({ title: 'Restore this backup?', message: `It has ${next.members.length} members and ${daysCount} days of records. This replaces everything currently saved in this browser.${cloudOn ? ' Cloud sync is on, so this also replaces the shared cloud copy for every device.' : ''}`, confirmLabel: 'Restore', danger: true });
       if (!ok) return;
       if (cloudOn) window.HLCloud.allowMassDelete();
-      gridEditBaselines = Object.create(null);
       storageLoadError = false; rawSavedData = null; state = next; ensurePeriod(state.currentPeriod); saveState();
       recordHistoryItem({
         actor: localActorName(),
@@ -3433,7 +3392,6 @@
   });
 
   window.addEventListener('beforeunload', (ev) => {
-    flushAllGridBaselines();
     if (!storageOK && countEntries() > 0) { ev.preventDefault(); ev.returnValue = ''; }
   });
 
