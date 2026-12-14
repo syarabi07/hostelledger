@@ -2012,20 +2012,18 @@
     root.innerHTML = `
       <section class="page-heading">
         <div><h1>History</h1><p>Chronological timeline of every update and notification — who changed what and when.</p></div>
-        <div class="heading-actions">
+        <div class="heading-actions history-heading-actions">
+          <div class="history-person-wrap">
+            <label class="history-person-label" for="history-person-select">Person</label>
+            <select class="text-input history-person-select" id="history-person-select" aria-label="Filter history by person">${personOptionsHtml}</select>
+          </div>
           <button class="btn btn-quiet btn-sm" id="history-clear-btn" data-action="clear-history" ${historyLog.length ? '' : 'hidden'}>${icon('trash')}Clear history</button>
         </div>
       </section>
       <section class="history-filter-strip" aria-label="Filter activity history">
         <div class="history-toolbar">
-          <div class="history-controls-row">
-            <div class="seg" role="group" aria-label="Filter history">
-              ${filters.map(([key, label]) => `<button type="button" data-history-filter="${key}" aria-pressed="${historyFilter === key}">${label}</button>`).join('')}
-            </div>
-            <div class="history-person-wrap">
-              <label class="history-person-label" for="history-person-select">Person</label>
-              <select class="text-input history-person-select" id="history-person-select" aria-label="Filter history by person">${personOptionsHtml}</select>
-            </div>
+          <div class="seg" role="group" aria-label="Filter history">
+            ${filters.map(([key, label]) => `<button type="button" data-history-filter="${key}" aria-pressed="${historyFilter === key}">${label}</button>`).join('')}
           </div>
           <div class="history-filter-meta" id="history-filter-meta">
             <span class="history-count" id="history-count">Showing <b id="history-filter-count">${items.length}</b> of <span id="history-filter-total">${historyLog.length}</span> <span id="history-filter-unit">event${historyLog.length === 1 ? '' : 's'}</span></span>
