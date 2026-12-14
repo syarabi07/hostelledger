@@ -5,7 +5,7 @@
 ## Features
 
 - **Overview & Member Statement**: Live meal rate (`total expense / total meals`), member balances (`net paid - meal cost`), cash in hand, shared pool (`Extra`), and an interactive daily cash flow chart.
-- **Daily Log**: Fast spreadsheet-style grid with inline editing, keyboard navigation (`Enter`, `ArrowUp`, `ArrowDown`), filters, and a full-day entry dialog with meal steppers, copy-yesterday shortcut, and itemized cash withdrawals.
+- **Daily Log**: Read-only daily ledger table with day filters (`All days`, `With entries`) and a full-day `Record entry` dialog featuring meal steppers, copy-yesterday shortcut, and itemized cash withdrawals.
 - **Members Management**: Add, rename, or remove members (the starter `Demo User` placeholder is automatically removed once real members are added and it holds no entries).
 - **Period Flexibility**: Navigate month-to-month or pick any custom period start date.
 - **Offline-First Storage**: Primary persistence in IndexedDB (`hostel-ledger-db`) with automatic `localStorage` fallback and cross-tab `BroadcastChannel` synchronization.
@@ -13,7 +13,7 @@
   - Multi-device sync via Supabase REST, RPC (`save_days`), and Realtime WebSockets.
   - Three-way field-level merge so concurrent edits on different fields combine automatically, prompting only when the exact same figure clashes.
   - Automatic background sync when connectivity returns, including Service Worker Background Sync (`hl-cloud-sync`) in supported browsers so offline edits upload even after the app is closed.
-- **Web Push Alerts (Optional)**: Sync notifications when hostel mates push updates, stored in an activity timeline (`History`).
+- **Activity History & Push Alerts (Optional)**: Filterable activity timeline (`History`) by category (`Entries`, `Members`, `Sync`, `Backups`) or person, plus optional Web Push notifications when hostel mates sync updates.
 - **Backups, Imports & Sharing**: Export/import `.json` backups, import/export `.xlsx`/`.csv` spreadsheets, generate printable PDF statements, and copy or share formatted summaries to WhatsApp or Messenger.
 - **Themes & Installable PWA**: System / light / dark themes, responsive desktop and mobile layouts, and offline caching via service worker (`sw.js`).
 
@@ -34,10 +34,12 @@
 │   ├── theme.js              # Theme initialization (system / light / dark)
 │   ├── xlsx-io.js            # Spreadsheet (.xlsx / .csv) import & export
 │   ├── pdf-export.js         # Printable PDF statement generator
+│   ├── history-utils.js      # History category & person filtering helpers
 │   └── manifest.webmanifest  # Web App Manifest
 ├── scripts/
 │   ├── stamp-sw.mjs          # Stamps sw.js VERSION with SHA-256 content hash of shell assets
-│   └── cloud-bg.test.mjs     # Unit tests for background sync engine
+│   ├── cloud-bg.test.mjs     # Unit tests for background sync engine
+│   └── history-utils.test.mjs # Unit tests for history filtering helpers
 ├── server.js                 # Express server serving static assets & dynamic sw.js stamping
 └── package.json
 ```
@@ -60,8 +62,8 @@ The app runs at `http://localhost:3000`.
 ### Build, Lint & Test
 
 ```bash
-# Run background sync unit tests
-node --test scripts/cloud-bg.test.mjs
+# Run unit tests (background sync + history filtering)
+node --test scripts/cloud-bg.test.mjs scripts/history-utils.test.mjs
 
 # Stamp service worker asset hash and syntax-check all JS files
 npm run build

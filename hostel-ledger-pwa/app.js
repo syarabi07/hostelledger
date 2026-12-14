@@ -830,7 +830,7 @@
   function overviewStarterHtml(entriesHere) {
     if (entriesHere !== 0) return '';
     return `<section class="panel"><div class="panel-head"><div><h2>Get started</h2><p>Three quick steps to set up this period.</p></div></div><div class="start-steps">
-      <div class="start-step"><b>1. Check your members</b><p><span id="ov-starter-members">${state.members.length} members</span> are set up. Rename, add or remove anyone.</p><button class="btn btn-quiet btn-sm" data-action="go-members">${icon('members')}Review members</button></div>
+      <div class="start-step"><b>1. Check your members</b><p><span id="ov-starter-members">${state.members.length} ${state.members.length === 1 ? 'member is' : 'members are'}</span> set up. Rename, add or remove anyone.</p><button class="btn btn-quiet btn-sm" data-action="go-members">${icon('members')}Review members</button></div>
       <div class="start-step"><b>2. Restore a saved backup</b><p>Already downloaded a backup (.json)? Restore your members and records here.</p><button class="btn btn-quiet btn-sm" data-action="import-backup">${icon('upload')}Restore from backup</button></div>
       <div class="start-step"><b>3. Record the first day</b><p>Enter meals, deposits and the kitchen expense for <span id="ov-starter-date">${esc(fmtDate(defaultEntryDate()))}</span>.</p><button class="btn btn-primary btn-sm" data-action="quick-add">${icon('plus')}Record entry</button></div></div></section>`;
   }
@@ -846,7 +846,10 @@
   }
 
   function overviewFootSummaryHtml(s) {
-    return `${s.owingCount ? `<span class="status-segment"><b class="neg">${s.owingCount} owe ${money(s.owingTotal, true)}</b></span>` : '<span class="status-segment"><b>All member balances are settled</b></span>'}${s.creditCount ? `<span class="status-segment"><b class="pos">${s.creditCount} in credit by ${money(s.creditTotal, true)}</b></span>` : ''}<span class="status-segment">${s.settledCount} settled</span>`;
+    if (!s.owingCount && !s.creditCount) {
+      return `<span class="status-segment"><b>All member balances are settled</b></span><span class="status-segment">${s.settledCount} settled</span>`;
+    }
+    return `${s.owingCount ? `<span class="status-segment"><b class="neg">${s.owingCount} ${s.owingCount === 1 ? 'owes' : 'owe'} ${money(s.owingTotal, true)}</b></span>` : ''}${s.creditCount ? `<span class="status-segment"><b class="pos">${s.creditCount} in credit by ${money(s.creditTotal, true)}</b></span>` : ''}<span class="status-segment">${s.settledCount} settled</span>`;
   }
 
   function renderOverview() {
@@ -867,9 +870,9 @@
         <strong class="summary-strip-value ${s.balanceInHand < 0 ? 'neg' : ''}" id="ov-balance-val">${money(s.balanceInHand)}</strong>
       </section>
       <section class="kpi-grid" aria-label="Period financial summary">
-        <article class="kpi"><div class="kpi-label">Meal rate</div><div class="kpi-value" id="ov-kpi-rate-val">${money(s.mealRate, true)}</div><div class="kpi-foot" id="ov-kpi-rate-foot">${num(s.totalMeals)} meals · ${state.members.length} members</div></article>
+        <article class="kpi"><div class="kpi-label">Meal rate</div><div class="kpi-value" id="ov-kpi-rate-val">${money(s.mealRate, true)}</div><div class="kpi-foot" id="ov-kpi-rate-foot">${num(s.totalMeals)} ${s.totalMeals === 1 ? 'meal' : 'meals'} · ${state.members.length} ${state.members.length === 1 ? 'member' : 'members'}</div></article>
         <article class="kpi"><div class="kpi-label">Total expense</div><div class="kpi-value" id="ov-kpi-exp-val">${money(s.totalExpense)}</div><div class="kpi-foot" id="ov-kpi-exp-foot">${money(s.totalExpense / s.days.length)} per day</div></article>
-        <article class="kpi"><div class="kpi-label">${responsiveLabel('Gross deposits', 'Deposits')}</div><div class="kpi-value" id="ov-kpi-dep-val">${money(totalNetPaid)}</div><div class="kpi-foot" id="ov-kpi-dep-foot">After withdrawals</div></article>
+        <article class="kpi"><div class="kpi-label">Net deposits</div><div class="kpi-value" id="ov-kpi-dep-val">${money(totalNetPaid)}</div><div class="kpi-foot" id="ov-kpi-dep-foot">${s.totalCashTaken > 0 ? `${money(s.totalDeposits)} gross − ${money(s.totalCashTaken)} taken` : 'After withdrawals'}</div></article>
         <article class="kpi"><div class="kpi-label">Cash withdrawn</div><div class="kpi-value" id="ov-kpi-wd-val">${money(s.totalCashTaken)}</div><div class="kpi-foot" id="ov-kpi-wd-foot">${money(s.sharedCashTaken)} shared / other</div></article>
       </section>
       <div id="ov-starter">${starterHtml}</div>
@@ -919,11 +922,11 @@
 
     const totalNetPaid = round3(s.totalDeposits - s.totalCashTaken);
     setTextChanged($('#ov-kpi-rate-val'), money(s.mealRate, true), animate);
-    setTextChanged($('#ov-kpi-rate-foot'), `${num(s.totalMeals)} meals · ${state.members.length} members`, animate);
+    setTextChanged($('#ov-kpi-rate-foot'), `${num(s.totalMeals)} ${s.totalMeals === 1 ? 'meal' : 'meals'} · ${state.members.length} ${state.members.length === 1 ? 'member' : 'members'}`, animate);
     setTextChanged($('#ov-kpi-exp-val'), money(s.totalExpense), animate);
     setTextChanged($('#ov-kpi-exp-foot'), `${money(s.totalExpense / s.days.length)} per day`, animate);
     setTextChanged($('#ov-kpi-dep-val'), money(totalNetPaid), animate);
-    setTextChanged($('#ov-kpi-dep-foot'), 'After withdrawals', animate);
+    setTextChanged($('#ov-kpi-dep-foot'), s.totalCashTaken > 0 ? `${money(s.totalDeposits)} gross − ${money(s.totalCashTaken)} taken` : 'After withdrawals', animate);
     setTextChanged($('#ov-kpi-wd-val'), money(s.totalCashTaken), animate);
     setTextChanged($('#ov-kpi-wd-foot'), `${money(s.sharedCashTaken)} shared / other`, animate);
 
@@ -933,7 +936,7 @@
       if (starterEl.dataset.sig !== starterSig) {
         setHtmlChanged(starterEl, overviewStarterHtml(entriesHere), 'sig', starterSig, animate);
       } else if (entriesHere === 0) {
-        setTextChanged($('#ov-starter-members'), `${state.members.length} members`, animate);
+        setTextChanged($('#ov-starter-members'), `${state.members.length} ${state.members.length === 1 ? 'member is' : 'members are'}`, animate);
         setTextChanged($('#ov-starter-date'), fmtDate(defaultEntryDate()), animate);
       }
     }
@@ -1443,7 +1446,7 @@
 
   function memberCardHtml(m, i, t, st) {
     return `<article class="member-card" data-member-card-id="${esc(m.id)}">
-      <div class="member-top"><div class="avatar t${i % 4}" data-member-field="avatar">${esc(memberInitials(m.name))}</div><div class="member-name"><strong data-member-field="name">${esc(m.name)}</strong><span data-member-field="meals-sub">${num(t.meals)} meals this period</span></div></div>
+      <div class="member-top"><div class="avatar t${i % 4}" data-member-field="avatar">${esc(memberInitials(m.name))}</div><div class="member-name"><strong data-member-field="name">${esc(m.name)}</strong><span data-member-field="meals-sub">${num(t.meals)} ${t.meals === 1 ? 'meal' : 'meals'} this period</span></div></div>
       <section class="member-net" aria-label="${esc(m.name)} net paid calculation">
         <div class="member-net-head"><span>Net paid</span><span class="member-net-hint">Deposits minus withdrawals</span></div>
         <strong class="member-net-value ${balClass(t.netPaid)}" data-member-field="netPaid">${money(t.netPaid, true)}</strong>
@@ -1469,7 +1472,7 @@
       setTextChanged(avatarEl, memberInitials(m.name), animate);
     }
     setTextChanged(card.querySelector('[data-member-field="name"]'), m.name, animate);
-    setTextChanged(card.querySelector('[data-member-field="meals-sub"]'), `${num(t.meals)} meals this period`, animate);
+    setTextChanged(card.querySelector('[data-member-field="meals-sub"]'), `${num(t.meals)} ${t.meals === 1 ? 'meal' : 'meals'} this period`, animate);
     const netSection = card.querySelector('.member-net');
     if (netSection) netSection.setAttribute('aria-label', `${m.name} net paid calculation`);
     const netEl = card.querySelector('[data-member-field="netPaid"]');
@@ -1505,7 +1508,7 @@
     const gridHtml = cards
       ? `<section class="member-grid">${cards}</section>`
       : `<section class="panel"><div class="empty"><strong>No members match this filter</strong><p>Switch back to all members to view everyone.</p></div></section>`;
-    const metaHtml = `<span class="members-toolbar-hint">Showing <b id="member-filter-count">${filteredMembers.length}</b> of <span id="member-filter-total">${state.members.length}</span> members</span><button type="button" class="link-btn member-reset-link${memberFilter !== 'all' ? ' is-visible' : ''}" id="member-reset-link" data-member-filter="all"${memberFilter === 'all' ? ' tabindex="-1" aria-hidden="true"' : ''}>Show all members</button>`;
+    const metaHtml = `<span class="members-toolbar-hint">Showing <b id="member-filter-count">${filteredMembers.length}</b> of <span id="member-filter-total">${state.members.length}</span> <span id="member-filter-unit">${state.members.length === 1 ? 'member' : 'members'}</span></span><button type="button" class="link-btn member-reset-link${memberFilter !== 'all' ? ' is-visible' : ''}" id="member-reset-link" data-member-filter="all"${memberFilter === 'all' ? ' tabindex="-1" aria-hidden="true"' : ''}>Show all members</button>`;
     return { filteredMembers, filteredCount: filteredMembers.length, gridHtml, metaHtml };
   }
 
@@ -1532,6 +1535,7 @@
     const { filteredCount } = membersResultsData(s);
     setTextChanged($('#member-filter-count'), String(filteredCount), true);
     setTextChanged($('#member-filter-total'), String(state.members.length), true);
+    setTextChanged($('#member-filter-unit'), state.members.length === 1 ? 'member' : 'members', true);
     const resetLink = $('#member-reset-link');
     if (resetLink) {
       const showReset = memberFilter !== 'all';
@@ -1592,6 +1596,7 @@
     const { filteredMembers, filteredCount, gridHtml } = membersResultsData(s);
     setTextChanged($('#member-filter-count'), String(filteredCount), animate);
     setTextChanged($('#member-filter-total'), String(state.members.length), animate);
+    setTextChanged($('#member-filter-unit'), state.members.length === 1 ? 'member' : 'members', animate);
     const resetLink = $('#member-reset-link');
     if (resetLink) {
       const showReset = memberFilter !== 'all';
@@ -2013,10 +2018,7 @@
       <section class="page-heading">
         <div><h1>History</h1><p>Chronological timeline of every update and notification — who changed what and when.</p></div>
         <div class="heading-actions history-heading-actions">
-          <div class="history-person-wrap">
-            <label class="history-person-label" for="history-person-select">Person</label>
-            <select class="text-input history-person-select" id="history-person-select" aria-label="Filter history by person">${personOptionsHtml}</select>
-          </div>
+          <select class="text-input history-person-select" id="history-person-select" aria-label="Filter history by person">${personOptionsHtml}</select>
           <button class="btn btn-quiet btn-sm" id="history-clear-btn" data-action="clear-history" ${historyLog.length ? '' : 'hidden'}>${icon('trash')}Clear history</button>
         </div>
       </section>
@@ -2697,7 +2699,7 @@
       actor: localActorName(),
       category: 'backup',
       title: 'Downloaded backup (.json)',
-      details: [`${state.members.length} members · ${countEntries()} days`],
+      details: [`${state.members.length} ${state.members.length === 1 ? 'member' : 'members'} · ${countEntries()} ${countEntries() === 1 ? 'day' : 'days'}`],
       source: 'local'
     });
     showToast('Backup downloaded. Keep it somewhere safe.');
@@ -2781,7 +2783,7 @@
       div,
       '',
       '💰 *FINANCIAL OVERVIEW*',
-      `• Meal Rate: *${chatMoney(s.mealRate)}* (${num(s.totalMeals)} meals)`,
+      `• Meal Rate: *${chatMoney(s.mealRate)}* (${num(s.totalMeals)} ${s.totalMeals === 1 ? 'meal' : 'meals'})`,
       `• Total Expense: *${chatMoney(s.totalExpense)}*`,
       `• Gross Deposits: *${chatMoney(s.totalDeposits)}*`
     ];
@@ -3367,7 +3369,7 @@
       const next = normalizeState(JSON.parse(await file.text()));
       const cloudOn = !!(window.HLCloud && window.HLCloud.isConnected());
       const daysCount = Object.values(next.periods).reduce((n, p) => n + Object.keys(p.entries).length, 0);
-      const ok = await askConfirm({ title: 'Restore this backup?', message: `It has ${next.members.length} members and ${daysCount} days of records. This replaces everything currently saved in this browser.${cloudOn ? ' Cloud sync is on, so this also replaces the shared cloud copy for every device.' : ''}`, confirmLabel: 'Restore', danger: true });
+      const ok = await askConfirm({ title: 'Restore this backup?', message: `It has ${next.members.length} ${next.members.length === 1 ? 'member' : 'members'} and ${daysCount} ${daysCount === 1 ? 'day' : 'days'} of records. This replaces everything currently saved in this browser.${cloudOn ? ' Cloud sync is on, so this also replaces the shared cloud copy for every device.' : ''}`, confirmLabel: 'Restore', danger: true });
       if (!ok) return;
       if (cloudOn) window.HLCloud.allowMassDelete();
       storageLoadError = false; rawSavedData = null; state = next; ensurePeriod(state.currentPeriod); saveState();
@@ -3375,7 +3377,7 @@
         actor: localActorName(),
         category: 'backup',
         title: `Restored backup (${file.name})`,
-        details: [`${next.members.length} members · ${daysCount} days of records`],
+        details: [`${next.members.length} ${next.members.length === 1 ? 'member' : 'members'} · ${daysCount} ${daysCount === 1 ? 'day' : 'days'} of records`],
         source: 'local'
       });
       renderCurrentPage();
