@@ -1,7 +1,8 @@
-/* Install + update prompts and the service worker. Needs https:// or localhost (not file://). */
+/* Install prompt and silent background service worker updates. Needs https:// or localhost (not file://). */
 (function () {
   if (!/^https?:$/.test(location.protocol)) return;
   const KEY = 'hostelLedgerInstallDismissed', DAY = 864e5;
+  const RELOAD_GUARD_KEY = 'hostelLedgerSwReloadedAt';
   const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const dismissedRecently = () => {
     try {
@@ -24,7 +25,6 @@
     setTimeout(() => old.remove(), 200);
   }
   function showPrompt(o) {
-    if (o.kind !== 'update' && document.querySelector('.pwa-card[data-kind="update"]')) return;
     document.querySelectorAll('.pwa-card').forEach((n) => n.remove());
     const el = document.createElement('div');
     el.className = 'pwa-card';
@@ -59,20 +59,38 @@
   });
   addEventListener('appinstalled', () => { deferred = null; closePrompt(); });
 
-  let bootErrorSeen = false;
-  addEventListener('error', (ev) => {
-    if (ev && ev.filename && !ev.filename.startsWith(location.origin)) return;
-    if (ev && ev.error && /ReferenceError|SyntaxError|TypeError/.test(ev.error.name || '')) {
-      bootErrorSeen = true;
-    }
-  });
-
   function runIdle(fn) {
     if ('requestIdleCallback' in window) requestIdleCallback(() => setTimeout(fn, 60), { timeout: 2500 });
     else setTimeout(fn, 900);
   }
 
-  /* Service worker + update prompt + iOS hint */
+  function hasOpenModal() {
+    return !!document.querySelector('dialog[open]');
+  }
+
+  async function registerBackgroundUpdateCheck(reg) {
+    if (!reg) return;
+    if ('sync' in reg && reg.sync && typeof reg.sync.register === 'function') {
+      try {
+        await reg.sync.register('hl-app-update');
+      } catch (err) {
+        /* ignore when background sync is blocked or unavailable */
+      }
+    }
+    if ('periodicSync' in reg && reg.periodicSync && typeof reg.periodicSync.register === 'function') {
+      try {
+        if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+          const status = await navigator.permissions.query({ name: 'periodic-background-sync' });
+          if (status.state !== 'granted') return;
+        }
+        await reg.periodicSync.register('hl-app-update', { minInterval: 12 * 60 * 60 * 1000 });
+      } catch (err) {
+        /* ignore when periodic background sync is unsupported */
+      }
+    }
+  }
+
+  /* Service worker + silent background updates + iOS install hint */
   function start() {
     runIdle(() => {
       /* iPhone / iPad have no install event: show how to add it */
@@ -89,52 +107,60 @@
     if (!('serviceWorker' in navigator)) return;
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
       let reloading = false;
-      let offeredWorker = null;
+      let pendingReload = false;
       let hadController = Boolean(navigator.serviceWorker.controller);
+
+      const recentlyReloaded = () => {
+        try {
+          const ts = Number(sessionStorage.getItem(RELOAD_GUARD_KEY) || 0);
+          return ts > 0 && Date.now() - ts < 10000;
+        } catch (err) {
+          return false;
+        }
+      };
+
       const reloadOnce = () => {
-        if (reloading) return;
+        if (reloading || recentlyReloaded()) return;
+        if (hasOpenModal()) {
+          pendingReload = true;
+          return;
+        }
         reloading = true;
+        pendingReload = false;
+        try { sessionStorage.setItem(RELOAD_GUARD_KEY, String(Date.now())); } catch (err) { /* ignore */ }
         location.reload();
       };
+
+      document.querySelectorAll('dialog').forEach((dlg) => {
+        dlg.addEventListener('close', () => {
+          if (pendingReload && !hasOpenModal()) {
+            setTimeout(reloadOnce, 120);
+          }
+        });
+      });
+
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         /* The first controller takes over the page without a needless reload. */
         if (!hadController) { hadController = true; return; }
         reloadOnce();
       });
-      const applyUpdate = (worker) => {
-        if (!worker) return;
-        if (worker.state === 'activated') {
-          reloadOnce();
-          return;
+
+      const activateSilently = (worker) => {
+        if (!worker || !navigator.serviceWorker.controller) return;
+        if (worker.state === 'installed') {
+          try { worker.postMessage('SKIP_WAITING'); } catch (err) { /* ignore */ }
         }
-        worker.addEventListener('statechange', () => {
-          if (worker.state === 'activated') reloadOnce();
-        });
-        try { worker.postMessage('SKIP_WAITING'); } catch (err) { /* ignore */ }
-        setTimeout(reloadOnce, 4000);
       };
-      const offer = (w) => {
-        const worker = w || reg.waiting;
-        if (!worker || !navigator.serviceWorker.controller || offeredWorker === worker) return;
-        offeredWorker = worker;
-        if (bootErrorSeen) {
-          applyUpdate(worker);
-          return;
-        }
-        showPrompt({
-          kind: 'update',
-          title: 'Update available',
-          text: 'A new version of Hostel Ledger is ready. Your data stays as it is.',
-          secondary: { label: 'Later' },
-          primary: { label: 'Update now', fn: () => applyUpdate(reg.waiting || worker) }
-        });
-      };
+
       const watchInstalling = (w) => {
         if (!w) return;
-        if (w.state === 'installed') { offer(w); return; }
-        w.addEventListener('statechange', () => { if (w.state === 'installed') offer(w); });
+        if (w.state === 'installed') { activateSilently(w); return; }
+        w.addEventListener('statechange', () => {
+          if (w.state === 'installed') activateSilently(w);
+        });
       };
-      if (reg.waiting) offer(reg.waiting);
+
+      if (reg.waiting) activateSilently(reg.waiting);
       if (reg.installing) watchInstalling(reg.installing);
       reg.addEventListener('updatefound', () => watchInstalling(reg.installing));
 
@@ -146,9 +172,13 @@
         lastCheck = now;
         reg.update().catch(() => {});
       };
+
       if (reg.active) reg.update().catch(() => {});
+      registerBackgroundUpdateCheck(reg);
       document.addEventListener('visibilitychange', checkUpdate);
       addEventListener('online', () => reg.update().catch(() => {}));
+      addEventListener('offline', () => registerBackgroundUpdateCheck(reg));
+      addEventListener('pagehide', () => registerBackgroundUpdateCheck(reg));
     }).catch((e) => console.warn('Service worker not registered', e));
   }
   if (document.readyState === 'complete') start();

@@ -1,14 +1,24 @@
 /* Hostel Ledger service worker.
    VERSION is stamped automatically from a content hash of cached assets. */
-const VERSION = 'v-83cb89c8a6';
+const VERSION = 'v-282105da54';
 const CACHE = 'hostel-ledger-' + VERSION;
-const SHELL = ['./', 'index.html', 'styles.css', 'theme.js', 'storage.js', 'cloud-bg.js', 'cloud.js', 'push.js', 'history-utils.js', 'app.js', 'xlsx-io.js', 'pdf-export.js', 'pwa.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
+const SHELL = ['./', 'index.html', 'styles.css', 'theme.js', 'storage.js', 'cloud-bg.js', 'cloud.js', 'push.js', 'history-utils.js', 'balance-utils.js', 'app.js', 'xlsx-io.js', 'pdf-export.js', 'pwa.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 const NAV_TIMEOUT = 3500; /* on a slow or flaky connection, open the saved copy instead of waiting */
 importScripts('cloud-bg.js');
 
 const isHtmlResponse = (res) => (res.headers.get('content-type') || '').toLowerCase().includes('text/html');
 const expectsHtml = (urlPath) => urlPath === '/' || urlPath.endsWith('/') || urlPath.endsWith('.html');
 const isValidAssetResponse = (urlPath, res) => res.ok && (expectsHtml(urlPath) || !isHtmlResponse(res));
+
+async function checkForAppUpdate() {
+  try {
+    if (self.registration && typeof self.registration.update === 'function') {
+      await self.registration.update();
+    }
+  } catch (err) {
+    /* ignore update errors in background */
+  }
+}
 
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {
@@ -22,6 +32,7 @@ self.addEventListener('install', (e) => {
       }
       await cache.put(req, res);
     }));
+    await self.skipWaiting();
   })());
 });
 
@@ -160,7 +171,10 @@ self.addEventListener('push', (e) => {
     }
   }
   e.waitUntil((async () => {
-    await savePushHistoryItem(historyItem);
+    await Promise.all([
+      savePushHistoryItem(historyItem),
+      checkForAppUpdate()
+    ]);
     const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     clients.forEach((client) => {
       try { client.postMessage({ type: 'HL_PUSH_RECEIVED', item: historyItem }); } catch (err) { /* ignore */ }
@@ -198,10 +212,22 @@ self.addEventListener('notificationclick', (e) => {
 
 self.addEventListener('sync', (e) => {
   if (e.tag === 'hl-cloud-sync') {
-    e.waitUntil(
+    e.waitUntil(Promise.all([
       self.HLBackgroundSync
         ? self.HLBackgroundSync.sync({ lastChance: !!e.lastChance })
-        : Promise.resolve()
-    );
+        : Promise.resolve(),
+      checkForAppUpdate()
+    ]));
+  } else if (e.tag === 'hl-app-update') {
+    e.waitUntil(checkForAppUpdate());
+  }
+});
+
+self.addEventListener('periodicsync', (e) => {
+  if (e.tag === 'hl-app-update' || e.tag === 'hl-cloud-sync') {
+    e.waitUntil(Promise.all([
+      checkForAppUpdate(),
+      self.HLBackgroundSync ? self.HLBackgroundSync.sync() : Promise.resolve()
+    ]));
   }
 });
