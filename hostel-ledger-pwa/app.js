@@ -20,6 +20,7 @@
   const periodPicker = $('#period-picker');
   const entryDialog = $('#entry-dialog');
   const entryForm = $('#entry-form');
+  const balanceHistoryDialog = $('#balance-history-dialog');
   const memberDialog = $('#member-dialog');
   const confirmDialog = $('#confirm-dialog');
 
@@ -79,6 +80,7 @@
   let memberFilter = 'all';
   let historyFilter = 'all';
   let historyPersonFilter = 'all';
+  let balanceHistoryTab = 'changes';
   let activeChartDate = null;
   let editingMemberId = null;
   let entryDate = null;
@@ -99,6 +101,64 @@
   let chartRevealRaf = 0;
   let undoFn = null;
   const prefersReducedMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const MOTION_CURVE = 'cubic-bezier(.16, 1, .3, 1)';
+  const modalResizeAnimations = new WeakMap();
+  const bodyFadeAnimations = new WeakMap();
+
+  function cancelSmoothResize(el) {
+    if (!el) return;
+    const anim = modalResizeAnimations.get(el);
+    if (anim) {
+      anim.cancel();
+      modalResizeAnimations.delete(el);
+    }
+  }
+
+  function withSmoothResize(el, mutateFn, { duration = 260, overflowClip = true } = {}) {
+    if (!el || typeof el.animate !== 'function' || prefersReducedMotion()) {
+      mutateFn();
+      return false;
+    }
+    cancelSmoothResize(el);
+    const beforeH = el.getBoundingClientRect().height;
+    mutateFn();
+    const afterH = el.getBoundingClientRect().height;
+    if (beforeH <= 0 || afterH <= 0 || Math.abs(afterH - beforeH) < 2) return false;
+    const fromFrame = overflowClip ? { height: `${beforeH}px`, overflow: 'hidden' } : { height: `${beforeH}px` };
+    const toFrame = overflowClip ? { height: `${afterH}px`, overflow: 'hidden' } : { height: `${afterH}px` };
+    const anim = el.animate([fromFrame, toFrame], { duration, easing: MOTION_CURVE });
+    modalResizeAnimations.set(el, anim);
+    const cleanup = () => {
+      if (modalResizeAnimations.get(el) === anim) modalResizeAnimations.delete(el);
+    };
+    anim.addEventListener('finish', cleanup, { once: true });
+    anim.addEventListener('cancel', cleanup, { once: true });
+    return true;
+  }
+
+  function animateSwapContent(container, { duration = 220, y = 6 } = {}) {
+    if (!container || typeof container.animate !== 'function' || prefersReducedMotion()) return;
+    const prev = bodyFadeAnimations.get(container);
+    if (prev) {
+      prev.cancel();
+      bodyFadeAnimations.delete(container);
+    }
+    const target = container.firstElementChild || container;
+    const anim = target.animate(
+      [
+        { opacity: 0, transform: `translateY(${y}px)` },
+        { opacity: 1, transform: 'translateY(0)' }
+      ],
+      { duration, easing: MOTION_CURVE }
+    );
+    bodyFadeAnimations.set(container, anim);
+    const cleanup = () => {
+      if (bodyFadeAnimations.get(container) === anim) bodyFadeAnimations.delete(container);
+    };
+    anim.addEventListener('finish', cleanup, { once: true });
+    anim.addEventListener('cancel', cleanup, { once: true });
+  }
+
   function pulseEnteringRow(tr) {
     if (!tr || prefersReducedMotion()) return;
     tr.classList.remove('is-row-entering');
@@ -425,9 +485,15 @@
       state = normalizeState(newState);
       ensurePeriod(state.currentPeriod);
       const nextBal = calc().balanceInHand;
-      recordPeriodBalanceChange(state.currentPeriod, prevBal, nextBal, { label: 'Before cloud sync' });
+      recordPeriodBalanceChange(state.currentPeriod, prevBal, nextBal, {
+        label: 'Before cloud sync',
+        title: 'Cloud sync update',
+        actor: 'Cloud sync',
+        note: 'Synced updates from another device'
+      });
       saveState(true);
       renderCurrentPage();
+      if (balanceHistoryDialog && balanceHistoryDialog.open) renderBalanceHistoryDialog();
     },
     isBusy: () => entryDialog.open || memberDialog.open || confirmDialog.open,
     canSync: () => !storageLoadError,   /* never sync while the saved data is unreadable */
@@ -675,12 +741,14 @@
 
   function resetDialogState(dialog) {
     if (!dialog) return;
+    cancelSmoothResize(dialog);
     dialog.classList.remove('is-closing');
     delete dialog.dataset.closing;
   }
 
   function closeDialogSmooth(dialog, returnValue) {
     if (!dialog || !dialog.open) return;
+    cancelSmoothResize(dialog);
     if (prefersReducedMotion()) {
       dialog.close(returnValue);
       return;
@@ -922,7 +990,11 @@
         <div class="heading-actions"><button class="btn btn-quiet" data-action="copy-summary" title="Click to copy · Hold or right-click to share">${icon('copy')}Copy summary</button><button class="btn btn-quiet" data-action="export-pdf" title="Click to download · Hold or right-click to share">${icon('download')}Download PDF</button></div></section>
       <div id="ov-alerts">${alertsHtml}</div>
       <section class="summary-strip balance-summary card balance-${s.balanceInHand < 0 ? 'negative' : s.balanceInHand > 0 ? 'positive' : 'zero'}" id="ov-balance-card" aria-label="Balance in hand">
-        <div class="summary-strip-copy"><strong>Balance in hand</strong><span>${responsiveLabel('Gross deposits', 'Deposits')} − expense − withdrawals</span><span class="balance-warning" id="ov-balance-warn"${s.balanceInHand < 0 ? '' : ' hidden'}>${icon('alert')}Cash in hand is below zero</span></div>
+        <div class="balance-card-copy">
+          <strong>Balance in hand</strong>
+          <span>${responsiveLabel('Gross deposits', 'Deposits')} − expense − withdrawals</span>
+          <span class="balance-warning" id="ov-balance-warn"${s.balanceInHand < 0 ? '' : ' hidden'}>${icon('alert')}Cash in hand is below zero</span>
+        </div>
         <div class="balance-figures">
           <div class="balance-prev-col" id="ov-balance-prev-col">
             <span class="balance-col-label" id="ov-balance-prev-label">${esc(prevLabelText)}</span>
@@ -936,6 +1008,7 @@
             <strong class="summary-strip-value ${s.balanceInHand < 0 ? 'neg' : ''}" id="ov-balance-val">${money(s.balanceInHand)}</strong>
           </div>
         </div>
+        <button type="button" class="btn btn-quiet btn-sm balance-history-btn" id="ov-balance-history-btn" data-action="open-balance-history" title="View old Balance in hand changes, daily ledger, and past periods">${icon('history')}<span>Old records</span></button>
       </section>
       <section class="kpi-grid" aria-label="Period financial summary">
         <article class="kpi"><div class="kpi-label">Meal rate</div><div class="kpi-value" id="ov-kpi-rate-val">${money(s.mealRate, true)}</div><div class="kpi-foot" id="ov-kpi-rate-foot">${num(s.totalMeals)} ${s.totalMeals === 1 ? 'meal' : 'meals'} · ${state.members.length} ${state.members.length === 1 ? 'member' : 'members'}</div></article>
@@ -1343,11 +1416,9 @@
 
   function renderDailyLog() {
     const s = calc();
-    const balInfo = previousBalanceDisplay(s);
     const bodyHtml = dailyLogBodyHtml(s);
     const sig = dailyLogStructureSig(s);
     const hasRows = s.days.some((_, i) => logFilter === 'all' || s.daily[i].hasActivity);
-    const logPrevText = balInfo.hasPrevious ? `Was ${money(balInfo.previous)} (${signedMoney(balInfo.delta)})` : '';
     root.innerHTML = `
       <section class="page-heading"><div><h1>Daily log</h1><p>Read-only daily ledger for this period. Use Record entry to add, edit, or delete records.</p></div>
         <div class="heading-actions"><button class="btn btn-quiet" data-action="import-file">${icon('upload')}Import Excel</button><button class="btn btn-quiet" data-action="export-excel">${icon('download')}Export Excel</button></div></section>
@@ -1355,7 +1426,7 @@
         <div class="summary-metric"><span>Total meals</span><strong id="ls-meals">${num(s.totalMeals)}</strong></div>
         <div class="summary-metric"><span>${responsiveLabel('Gross deposits', 'Deposits')}</span><strong id="ls-deposits">${money(s.totalDeposits)}</strong></div>
         <div class="summary-metric"><span>Meal rate</span><strong id="ls-meal-rate">${money(s.mealRate, true)}</strong></div>
-        <div class="summary-metric"><span>Balance in hand</span><strong id="ls-balance" class="${s.balanceInHand < 0 ? 'neg' : ''}">${money(s.balanceInHand)}</strong><small class="summary-metric-sub" id="ls-balance-prev"${logPrevText ? '' : ' hidden'}>${esc(logPrevText)}</small></div>
+        <div class="summary-metric"><span>Balance in hand</span><strong id="ls-balance" class="${s.balanceInHand < 0 ? 'neg' : ''}">${money(s.balanceInHand)}</strong></div>
       </section>
       <section class="panel">
         <div class="log-tools">
@@ -1387,8 +1458,6 @@
       logLeaveTimer = 0;
     }
     const s = calc();
-    const balInfo = previousBalanceDisplay(s);
-    const logPrevText = balInfo.hasPrevious ? `Was ${money(balInfo.previous)} (${signedMoney(balInfo.delta)})` : '';
     setTextChanged($('#log-period-label'), periodLabel(), animate);
     setTextChanged($('#log-all-count'), String(s.days.length), animate);
     setTextChanged($('#ls-meals'), num(s.totalMeals), animate);
@@ -1398,11 +1467,6 @@
     if (lsBalEl) {
       lsBalEl.className = s.balanceInHand < 0 ? 'neg' : '';
       setTextChanged(lsBalEl, money(s.balanceInHand), animate);
-    }
-    const lsPrevEl = $('#ls-balance-prev');
-    if (lsPrevEl) {
-      lsPrevEl.hidden = !logPrevText;
-      if (logPrevText) setTextChanged(lsPrevEl, logPrevText, animate);
     }
     setTextChanged($('#log-active-summary'), activeDaysText(s), animate);
     setTextChanged($('#log-active-count'), String(s.activeDays), animate);
@@ -1670,7 +1734,7 @@
     const { gridHtml, metaHtml } = membersResultsData(s);
     const filterCards = memberFilterTilesData(s).map((f) => `
       <button type="button" class="member-filter-tile card ${memberFilter === f.key ? 'is-active' : ''}" data-member-filter="${f.key}" aria-pressed="${memberFilter === f.key}">
-        <div class="tile-top"><span class="tile-label">${f.label}</span><span class="tile-dot ${f.key}"></span></div>
+        <div class="tile-top"><span class="tile-label">${f.label}</span></div>
         <div class="tile-main"><strong class="tile-val ${f.countClass}" data-tile-val="${f.key}">${f.count}</strong><span class="tile-sub" data-tile-sub="${f.key}">${f.sub}</span></div>
       </button>
     `).join('');
@@ -2259,7 +2323,7 @@
     if (prefersReducedMotion()) { runSwap(); return; }
     root.classList.remove('enter');
     root.classList.add('is-leaving');
-    pageLeaveTimer = setTimeout(runSwap, 150);
+    pageLeaveTimer = setTimeout(runSwap, 115);
   }
 
   function switchPage(page) {
@@ -2301,6 +2365,269 @@
     if (activePage === 'log' && periodDays().includes(todayKey())) {
       requestAnimationFrame(() => scrollLogToToday(false));
     }
+  }
+
+  /* ---------------- Balance in hand history dialog ---------------- */
+  function formatBalanceChangeStamp(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    const dk = dateKey(d);
+    const today = todayKey();
+    const dayWord = dk === today ? 'Today' : dk === addDays(today, -1) ? 'Yesterday' : fmtDate(dk, { day: 'numeric', month: 'short', year: 'numeric' });
+    const timeStr = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    return `${dayWord}, ${timeStr}`;
+  }
+
+  function ensureBalanceHistoryShell() {
+    if (!balanceHistoryDialog || balanceHistoryDialog.querySelector('#bh-body')) return;
+    balanceHistoryDialog.innerHTML = `<form class="bh-form" method="dialog">
+      <div class="modal-head">
+        <div>
+          <h2 id="bh-title">Balance in hand history</h2>
+          <p class="bh-subtitle" id="bh-subtitle"></p>
+        </div>
+        <button class="icon-btn" type="button" data-bh-close="1" aria-label="Close">${icon('close')}</button>
+      </div>
+      <div class="bh-summary">
+        <div class="bh-stat"><span id="bh-prev-label">Previous</span><strong id="bh-prev-val">—</strong></div>
+        <div class="bh-stat"><span>Last change</span><strong id="bh-delta-val">—</strong></div>
+        <div class="bh-stat"><span>Current in hand</span><strong id="bh-cur-val">৳0</strong></div>
+      </div>
+      <div class="bh-toolbar">
+        <div class="seg" role="tablist" aria-label="Balance history views">
+          <button type="button" role="tab" id="bh-tab-changes" data-bh-tab="changes" aria-selected="true" aria-pressed="true">Changes (0)</button>
+          <button type="button" role="tab" id="bh-tab-daily" data-bh-tab="daily" aria-selected="false" aria-pressed="false">Day by day (0)</button>
+          <button type="button" role="tab" id="bh-tab-periods" data-bh-tab="periods" aria-selected="false" aria-pressed="false">All periods (0)</button>
+        </div>
+      </div>
+      <div class="modal-body bh-body" id="bh-body"></div>
+    </form>`;
+  }
+
+  function renderBalanceHistoryDialog({ animate = true } = {}) {
+    if (!balanceHistoryDialog) return;
+    const hadShell = !!balanceHistoryDialog.querySelector('#bh-body');
+    ensureBalanceHistoryShell();
+    const s = calc();
+    const balInfo = previousBalanceDisplay(s);
+    const days = periodDays();
+    const changes = window.HLBalanceUtils && typeof window.HLBalanceUtils.getPeriodBalanceChanges === 'function'
+      ? window.HLBalanceUtils.getPeriodBalanceChanges({
+          periodKey: state.currentPeriod,
+          periodDays: days,
+          snapshotMap: balancePrevMap,
+          historyLog
+        })
+      : [];
+    const dailyRows = window.HLBalanceUtils && typeof window.HLBalanceUtils.buildDailyBalanceLedger === 'function'
+      ? window.HLBalanceUtils.buildDailyBalanceLedger(s)
+      : [];
+    const periodRows = window.HLBalanceUtils && typeof window.HLBalanceUtils.buildPeriodBalanceList === 'function'
+      ? window.HLBalanceUtils.buildPeriodBalanceList({
+          periods: state.periods,
+          currentPeriod: state.currentPeriod,
+          snapshotMap: balancePrevMap,
+          summarizePeriod: (k) => calc(k)
+        })
+      : [];
+
+    if (!['changes', 'daily', 'periods'].includes(balanceHistoryTab)) balanceHistoryTab = 'changes';
+
+    let bodyHtml = '';
+    if (balanceHistoryTab === 'changes') {
+      if (!changes.length) {
+        bodyHtml = `<div class="empty"><strong>No balance changes recorded yet in ${esc(periodLabel())}</strong><p>${dailyRows.length ? 'Check “Day by day” to see each day’s running balance for this period.' : 'Record a deposit, expense, or cash withdrawal and every before/after balance update will be listed here.'}</p><div class="empty-actions">${dailyRows.length ? '<button type="button" class="btn btn-quiet btn-sm" data-bh-tab="daily">View day-by-day ledger</button>' : ''}<button type="button" class="btn btn-primary btn-sm" data-bh-quick-add="1">${icon('plus')}Record entry</button></div></div>`;
+      } else {
+        bodyHtml = `<div class="bh-change-list">${changes.map((item) => {
+          const title = item.title || item.label || (item.date ? `Updated ${dayLabel(item.date)}` : 'Updated Balance in hand');
+          const stamp = formatBalanceChangeStamp(item.ts);
+          const metaParts = [item.actor || '', stamp, item.date ? fmtDate(item.date, { day: 'numeric', month: 'short' }) : ''].filter(Boolean);
+          const canOpenDay = !!(item.date && days.includes(item.date));
+          return `<article class="bh-change-row">
+            <div class="bh-change-main">
+              <div class="bh-change-title">${esc(title)}</div>
+              ${metaParts.length ? `<div class="bh-change-meta">${metaParts.map((m) => `<span>${esc(m)}</span>`).join('<span aria-hidden="true">·</span>')}</div>` : ''}
+              ${item.note ? `<p class="bh-change-note">${esc(item.note)}</p>` : ''}
+            </div>
+            <div class="bh-change-side">
+              <div class="bh-flow">
+                <span class="bh-prev">${money(item.prev)}</span>
+                <span class="bh-arrow" aria-hidden="true">→</span>
+                <strong class="bh-next ${item.next < 0 ? 'neg' : ''}">${money(item.next)}</strong>
+              </div>
+              <div class="bh-side-sub">
+                <span class="bh-delta ${balClass(item.delta)}">${signedMoney(item.delta)}</span>
+                ${canOpenDay ? `<button type="button" class="link-btn bh-open-day" data-bh-open-day="${esc(item.date)}">Open day</button>` : ''}
+              </div>
+            </div>
+          </article>`;
+        }).join('')}</div>`;
+      }
+    } else if (balanceHistoryTab === 'daily') {
+      if (!dailyRows.length) {
+        bodyHtml = `<div class="empty"><strong>No cash entries in ${esc(periodLabel())}</strong><p>Once you record deposits, expenses, or withdrawals, each day’s opening and closing Balance in hand will appear here.</p><div class="empty-actions"><button type="button" class="btn btn-primary btn-sm" data-bh-quick-add="1">${icon('plus')}Record entry</button></div></div>`;
+      } else {
+        bodyHtml = `<div class="table-scroll"><table class="stmt bh-table">
+          <thead><tr><th>Date</th><th class="num">Opening</th><th class="num">Deposits</th><th class="num">Outflow</th><th class="num">Day net</th><th class="num">Closing</th><th></th></tr></thead>
+          <tbody>${dailyRows.map((r) => `
+            <tr>
+              <td><button type="button" class="link-btn bh-date-link" data-bh-open-day="${esc(r.date)}">${esc(dayLabel(r.date))}</button></td>
+              <td class="num" data-label="Opening">${money(r.opening)}</td>
+              <td class="num" data-label="Deposits">${r.deposits > 0 ? `+${money(r.deposits)}` : '—'}</td>
+              <td class="num" data-label="Outflow">${r.outflow > 0 ? `−${money(r.outflow)}` : '—'}</td>
+              <td class="num ${balClass(r.dayNet)}" data-label="Day net">${signedMoney(r.dayNet)}</td>
+              <td class="num ${r.closing < 0 ? 'neg' : ''}" data-label="Closing"><strong>${money(r.closing)}</strong></td>
+              <td class="bh-row-action"><button type="button" class="link-btn" data-bh-open-day="${esc(r.date)}">Edit day</button></td>
+            </tr>`).join('')}</tbody>
+        </table></div>
+        <p class="bh-footnote">Showing ${dailyRows.length} cash-active ${dailyRows.length === 1 ? 'day' : 'days'} in chronological reverse order · Period opens at ৳0.</p>`;
+      }
+    } else {
+      if (!periodRows.length) {
+        bodyHtml = '<div class="empty"><strong>No saved periods yet</strong><p>Start recording entries and every month’s closing Balance in hand will appear here.</p></div>';
+      } else {
+        bodyHtml = `<div class="bh-period-list">${periodRows.map((p) => `
+          <article class="bh-period-row${p.isCurrent ? ' is-current' : ''}">
+            <div class="bh-period-main">
+              <div class="bh-period-title"><strong>${esc(periodLabel(p.periodKey))}</strong>${p.isCurrent ? '<span class="bh-current-mark">Current period</span>' : ''}</div>
+              <div class="bh-change-meta">
+                <span>${p.activeDays} active ${p.activeDays === 1 ? 'day' : 'days'}</span>
+                <span aria-hidden="true">·</span>
+                <span>Deposits ${money(p.deposits)}</span>
+                <span aria-hidden="true">·</span>
+                <span>Outflow ${money(p.expense + p.cashTaken)}</span>
+              </div>
+            </div>
+            <div class="bh-period-side">
+              <div class="bh-period-bal">
+                <span>Ending balance</span>
+                <strong class="${p.balanceInHand < 0 ? 'neg' : ''}">${money(p.balanceInHand)}</strong>
+              </div>
+              <button type="button" class="btn btn-quiet btn-sm" data-bh-open-period="${esc(p.periodKey)}">${p.isCurrent ? 'Day by day' : 'View records'}</button>
+            </div>
+          </article>`).join('')}</div>`;
+      }
+    }
+
+    const shouldAnimate = animate && hadShell && balanceHistoryDialog.open && !prefersReducedMotion();
+    const applyUpdate = () => {
+      setTextChanged($('#bh-subtitle'), periodLabel(), shouldAnimate);
+      setTextChanged($('#bh-prev-label'), balInfo.hasPrevious ? `Previous · ${balInfo.contextLabel}` : 'Previous', shouldAnimate);
+      setTextChanged($('#bh-prev-val'), balInfo.hasPrevious ? money(balInfo.previous) : '—', shouldAnimate);
+      const deltaEl = $('#bh-delta-val');
+      if (deltaEl) {
+        deltaEl.className = balClass(balInfo.delta);
+        setTextChanged(deltaEl, balInfo.hasPrevious ? signedMoney(balInfo.delta) : '—', shouldAnimate);
+      }
+      const curEl = $('#bh-cur-val');
+      if (curEl) {
+        curEl.className = s.balanceInHand < 0 ? 'neg' : '';
+        setTextChanged(curEl, money(s.balanceInHand), shouldAnimate);
+      }
+
+      const tabSpecs = [
+        ['changes', `Changes (${changes.length})`],
+        ['daily', `Day by day (${dailyRows.length})`],
+        ['periods', `All periods (${periodRows.length})`]
+      ];
+      tabSpecs.forEach(([key, label]) => {
+        const btn = $(`#bh-tab-${key}`);
+        if (!btn) return;
+        const active = balanceHistoryTab === key;
+        btn.setAttribute('aria-selected', String(active));
+        btn.setAttribute('aria-pressed', String(active));
+        if (btn.textContent !== label) btn.textContent = label;
+      });
+
+      const bodyEl = $('#bh-body');
+      if (bodyEl) {
+        const bodyChanged = bodyEl.dataset.tab !== balanceHistoryTab || bodyEl.dataset.sig !== bodyHtml;
+        if (bodyChanged) {
+          bodyEl.dataset.tab = balanceHistoryTab;
+          bodyEl.dataset.sig = bodyHtml;
+          bodyEl.innerHTML = bodyHtml;
+          bodyEl.scrollTop = 0;
+          if (shouldAnimate) animateSwapContent(bodyEl, { duration: 220, y: 6 });
+        }
+      }
+    };
+
+    if (shouldAnimate) {
+      withSmoothResize(balanceHistoryDialog, applyUpdate, { duration: 280 });
+    } else {
+      applyUpdate();
+    }
+  }
+
+  function openBalanceHistory(tab = null) {
+    if (!balanceHistoryDialog) return;
+    if (tab && ['changes', 'daily', 'periods'].includes(tab)) {
+      balanceHistoryTab = tab;
+    } else {
+      const s = calc();
+      const hasChanges = window.HLBalanceUtils && window.HLBalanceUtils.getPeriodBalanceChanges({
+        periodKey: state.currentPeriod,
+        periodDays: periodDays(),
+        snapshotMap: balancePrevMap,
+        historyLog
+      }).length > 0;
+      const hasDaily = s.daily.some((d) => d.deposits > 0 || d.expense > 0 || d.cashTaken > 0);
+      balanceHistoryTab = hasChanges ? 'changes' : (hasDaily ? 'daily' : 'periods');
+    }
+    renderBalanceHistoryDialog({ animate: false });
+    if (!balanceHistoryDialog.open) {
+      resetDialogState(balanceHistoryDialog);
+      balanceHistoryDialog.showModal();
+    }
+  }
+
+  if (balanceHistoryDialog) {
+    balanceHistoryDialog.addEventListener('click', (ev) => {
+      if (ev.target === balanceHistoryDialog) {
+        closeDialogSmooth(balanceHistoryDialog, '');
+        return;
+      }
+      const closeBtn = ev.target.closest('[data-bh-close]');
+      if (closeBtn) {
+        closeDialogSmooth(balanceHistoryDialog, '');
+        return;
+      }
+      const tabBtn = ev.target.closest('[data-bh-tab]');
+      if (tabBtn) {
+        const nextTab = tabBtn.dataset.bhTab;
+        if (nextTab && nextTab !== balanceHistoryTab) {
+          balanceHistoryTab = nextTab;
+          renderBalanceHistoryDialog({ animate: true });
+        }
+        return;
+      }
+      const openDayBtn = ev.target.closest('[data-bh-open-day]');
+      if (openDayBtn) {
+        const d = openDayBtn.dataset.bhOpenDay;
+        closeDialogSmooth(balanceHistoryDialog, '');
+        setTimeout(() => openEntry(d), prefersReducedMotion() ? 0 : 180);
+        return;
+      }
+      const quickAddBtn = ev.target.closest('[data-bh-quick-add]');
+      if (quickAddBtn) {
+        closeDialogSmooth(balanceHistoryDialog, '');
+        setTimeout(() => openEntry(), prefersReducedMotion() ? 0 : 180);
+        return;
+      }
+      const openPeriodBtn = ev.target.closest('[data-bh-open-period]');
+      if (openPeriodBtn) {
+        const pk = openPeriodBtn.dataset.bhOpenPeriod;
+        if (pk) {
+          if (pk !== state.currentPeriod) setPeriod(pk);
+          balanceHistoryTab = 'daily';
+          renderBalanceHistoryDialog({ animate: true });
+        }
+      }
+    });
+    balanceHistoryDialog.addEventListener('cancel', (ev) => {
+      ev.preventDefault();
+      closeDialogSmooth(balanceHistoryDialog, '');
+    });
   }
 
   /* ---------------- Entry dialog (record a whole day) ---------------- */
@@ -2452,12 +2779,46 @@
       if (animate) pulseEntryNode(target);
     });
   }
-  function renderWithdrawalDrafts(drafts) {
+  function resizeEntrySection(mutateFn) {
+    if (!entryDialog || !entryDialog.open || prefersReducedMotion()) {
+      mutateFn();
+      return;
+    }
+    const list = $('#withdrawal-list');
+    const beforeListH = list ? list.getBoundingClientRect().height : 0;
+    const resizedDialog = withSmoothResize(entryDialog, mutateFn, { duration: 260 });
+    if (!resizedDialog && list && list.isConnected) {
+      const afterListH = list.getBoundingClientRect().height;
+      if (beforeListH > 0 && afterListH > 0 && Math.abs(afterListH - beforeListH) >= 2 && typeof list.animate === 'function') {
+        cancelSmoothResize(list);
+        const anim = list.animate(
+          [{ height: `${beforeListH}px`, overflow: 'hidden' }, { height: `${afterListH}px`, overflow: 'hidden' }],
+          { duration: 240, easing: MOTION_CURVE }
+        );
+        modalResizeAnimations.set(list, anim);
+        const cleanup = () => { if (modalResizeAnimations.get(list) === anim) modalResizeAnimations.delete(list); };
+        anim.addEventListener('finish', cleanup, { once: true });
+        anim.addEventListener('cancel', cleanup, { once: true });
+      }
+    }
+  }
+
+  function renderWithdrawalDrafts(drafts, { appendOnly = false } = {}) {
     const list = $('#withdrawal-list');
     if (!list) return;
-    list.innerHTML = drafts.length ? drafts.map((w, i) => withdrawalRowHtml({ ...w, amount: w.amount === '' ? 0 : w.amount }, i)).join('')
-      : '<div class="withdrawals-empty">No cash withdrawn on this day.</div>';
-    updateEntrySummary();
+    resizeEntrySection(() => {
+      if (!drafts.length) {
+        list.innerHTML = '<div class="withdrawals-empty">No cash withdrawn on this day.</div>';
+        animateSwapContent(list, { duration: 200, y: 4 });
+      } else if (appendOnly && list.querySelector('.withdrawal-item')) {
+        const idx = drafts.length - 1;
+        const w = drafts[idx];
+        list.insertAdjacentHTML('beforeend', withdrawalRowHtml({ ...w, amount: w.amount === '' ? 0 : w.amount }, idx));
+      } else {
+        list.innerHTML = drafts.map((w, i) => withdrawalRowHtml({ ...w, amount: w.amount === '' ? 0 : w.amount }, i)).join('');
+      }
+      updateEntrySummary({ animate: true });
+    });
   }
   function syncWithdrawalsToEntry(withdrawals) {
     const list = $('#withdrawal-list');
@@ -2566,8 +2927,10 @@
     });
     syncEntryValue(entryForm.querySelector('input[data-f="extra"]'), e.extra);
     syncEntryValue(entryForm.querySelector('input[data-f="expense"]'), e.expense);
-    syncWithdrawalsToEntry(e.withdrawals);
-    updateEntrySummary({ animate: true });
+    resizeEntrySection(() => {
+      syncWithdrawalsToEntry(e.withdrawals);
+      updateEntrySummary({ animate: true });
+    });
   }
   function commitEntry() {
     if (blockIfRecoveryNeeded()) return false;
@@ -2584,24 +2947,28 @@
     const saved = saveState();
     lastCommittedBalance = null;
     if (saved) {
+      const label = dayLabel(entryDate);
+      const hadAny = entryHasActivity(before);
+      const hasAny = entryHasActivity(after);
+      const entryTitle = !hasAny ? `Cleared ${label}` : hadAny ? `Updated ${label}` : `Added ${label}`;
       const snap = recordPeriodBalanceChange(state.currentPeriod, prevBal, afterBal, {
         label: `Before ${fmtDate(entryDate)} update`,
+        title: entryTitle,
+        note: details.slice(0, 3).join(' · '),
+        actor: localActorName(),
         date: entryDate
       });
       if (snap || Math.abs(balDelta) >= 0.01) {
         lastCommittedBalance = { prev: round2(prevBal), next: round2(afterBal), delta: balDelta };
       }
       if (details.length) {
-        const hadAny = entryHasActivity(before);
-        const hasAny = entryHasActivity(after);
-        const label = dayLabel(entryDate);
         const historyDetails = Math.abs(balDelta) >= 0.01
           ? details.concat([`Balance in hand: ${money(prevBal)} → ${money(afterBal)} (${signedMoney(balDelta)})`])
           : details;
         recordHistoryItem({
           actor: localActorName(),
           category: 'entry',
-          title: !hasAny ? `Cleared ${label}` : hadAny ? `Updated ${label}` : `Added ${label}`,
+          title: entryTitle,
           details: historyDetails,
           date: entryDate,
           source: 'local'
@@ -2661,7 +3028,7 @@
     else if (act === 'add-withdrawal') {
       const drafts = readWithdrawalDrafts();
       drafts.push({ id: makeId(), amount: '', takenBy: '' });
-      renderWithdrawalDrafts(drafts);
+      renderWithdrawalDrafts(drafts, { appendOnly: true });
       const latest = entryForm.querySelector('.withdrawal-item:last-child [data-f="withdrawal-amount"]');
       latest?.focus();
     }
@@ -2670,7 +3037,7 @@
       const wid = b.dataset.wid;
       if (row && !prefersReducedMotion()) {
         row.classList.add('is-removing');
-        setTimeout(() => renderWithdrawalDrafts(readWithdrawalDrafts().filter((w) => w.id !== wid)), 155);
+        setTimeout(() => renderWithdrawalDrafts(readWithdrawalDrafts().filter((w) => w.id !== wid)), 145);
       } else {
         renderWithdrawalDrafts(readWithdrawalDrafts().filter((w) => w.id !== wid));
       }
@@ -2794,7 +3161,12 @@
       }
     }
     const afterBal = calc().balanceInHand;
-    recordPeriodBalanceChange(state.currentPeriod, prevBal, afterBal, { label: `Before removing ${removedMember.name}` });
+    recordPeriodBalanceChange(state.currentPeriod, prevBal, afterBal, {
+      label: `Before removing ${removedMember.name}`,
+      title: `Removed member ${removedMember.name}`,
+      actor: localActorName(),
+      note: 'Member deposits and records removed'
+    });
     saveState();
     recordHistoryItem({
       actor: localActorName(),
@@ -2823,7 +3195,12 @@
         if (legacyTakenBy && !Array.isArray(entry.withdrawals)) entry.takenBy = removedMember.id;
       });
       const postUndoBal = calc().balanceInHand;
-      recordPeriodBalanceChange(state.currentPeriod, preUndoBal, postUndoBal, { label: `Before restoring ${removedMember.name}` });
+      recordPeriodBalanceChange(state.currentPeriod, preUndoBal, postUndoBal, {
+        label: `Before restoring ${removedMember.name}`,
+        title: `Restored member ${removedMember.name}`,
+        actor: localActorName(),
+        note: 'Undid member removal'
+      });
       saveState();
       recordHistoryItem({
         actor: localActorName(),
@@ -2898,7 +3275,12 @@
       const prevBal = calc().balanceInHand;
       const ok = saveState(...args);
       const nextBal = calc().balanceInHand;
-      recordPeriodBalanceChange(state.currentPeriod, prevBal, nextBal, { label: 'Before file import' });
+      recordPeriodBalanceChange(state.currentPeriod, prevBal, nextBal, {
+        label: 'Before file import',
+        title: 'Imported Excel / CSV',
+        actor: localActorName(),
+        note: 'Updated ledger from imported file'
+      });
       return ok;
     },
     renderCurrentPage, getState: () => state,
@@ -3261,6 +3643,7 @@
       }
       else if (a === 'quick-add') openEntry();
       else if (a === 'edit-day') openEntry(b.dataset.date);
+      else if (a === 'open-balance-history') openBalanceHistory(b.dataset.bhTab || null);
       else if (a === 'add-member') openMemberDialog('add');
       else if (a === 'edit-member') openMemberDialog('edit', b.dataset.member);
       else if (a === 'remove-member') await removeMember(b.dataset.member);
@@ -3521,7 +3904,7 @@
   document.addEventListener('keydown', (ev) => {
     if (ev.key !== 'n' && ev.key !== 'N') return;
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
-    if (entryDialog.open || memberDialog.open || confirmDialog.open) return;
+    if (entryDialog.open || memberDialog.open || confirmDialog.open || (balanceHistoryDialog && balanceHistoryDialog.open)) return;
     if (ev.target && ev.target.closest('input, textarea, select, [contenteditable]')) return;
     ev.preventDefault();
     openEntry();
@@ -3552,7 +3935,12 @@
       const prevBal = calc().balanceInHand;
       storageLoadError = false; rawSavedData = null; state = next; ensurePeriod(state.currentPeriod);
       const nextBal = calc().balanceInHand;
-      recordPeriodBalanceChange(state.currentPeriod, prevBal, nextBal, { label: 'Before backup restore' });
+      recordPeriodBalanceChange(state.currentPeriod, prevBal, nextBal, {
+        label: 'Before backup restore',
+        title: `Restored backup (${file.name})`,
+        actor: localActorName(),
+        note: `${next.members.length} ${next.members.length === 1 ? 'member' : 'members'} · ${daysCount} ${daysCount === 1 ? 'day' : 'days'}`
+      });
       saveState();
       recordHistoryItem({
         actor: localActorName(),
@@ -3626,8 +4014,14 @@
       state = next;
       ensurePeriod(state.currentPeriod);
       const nextBal = calc().balanceInHand;
-      recordPeriodBalanceChange(state.currentPeriod, prevBal, nextBal, { label: 'Before external update' });
+      recordPeriodBalanceChange(state.currentPeriod, prevBal, nextBal, {
+        label: 'Before external update',
+        title: 'Updated in another tab',
+        actor: 'Another tab',
+        note: 'Synced from another open window'
+      });
       renderCurrentPage();
+      if (balanceHistoryDialog && balanceHistoryDialog.open) renderBalanceHistoryDialog();
       showToast('Updated from another open window.');
     } catch (err) { console.warn('Could not sync from other tab', err); }
   }
@@ -3671,9 +4065,11 @@
           } else if (key === HISTORY_KEY) {
             historyLog = loadHistory();
             if (activePage === 'history') renderCurrentPage();
+            if (balanceHistoryDialog && balanceHistoryDialog.open) renderBalanceHistoryDialog();
           } else if (key === BALANCE_PREV_KEY) {
             balancePrevMap = loadBalancePrev();
             if (activePage === 'overview' || activePage === 'log') renderCurrentPage();
+            if (balanceHistoryDialog && balanceHistoryDialog.open) renderBalanceHistoryDialog();
           } else if ((key === 'hostelLedgerCloud_v1' || key === 'hostelLedgerCloud_base_v2') && window.HLCloud && window.HLCloud.reloadFromStorage) {
             window.HLCloud.reloadFromStorage();
             if (activePage === 'settings') renderCurrentPage();
@@ -3685,9 +4081,11 @@
         else if (ev.key === HISTORY_KEY) {
           historyLog = loadHistory();
           if (activePage === 'history') renderCurrentPage();
+          if (balanceHistoryDialog && balanceHistoryDialog.open) renderBalanceHistoryDialog();
         } else if (ev.key === BALANCE_PREV_KEY) {
           balancePrevMap = loadBalancePrev();
           if (activePage === 'overview' || activePage === 'log') renderCurrentPage();
+          if (balanceHistoryDialog && balanceHistoryDialog.open) renderBalanceHistoryDialog();
         }
       });
     });
