@@ -2682,15 +2682,6 @@
             <span>Expense <b data-entry-sum="expense"></b></span>
             <span>Withdrawals <b data-entry-sum="withdrawals"></b></span>
           </div>
-          <div class="entry-sum-balance" id="entry-sum-balance">
-            <span class="entry-bal-label">Balance in hand</span>
-            <div class="entry-bal-flow">
-              <span class="entry-bal-prev" data-entry-sum="prevBal"></span>
-              <span class="entry-bal-arrow" aria-hidden="true">→</span>
-              <strong class="entry-bal-next" data-entry-sum="nextBal"></strong>
-              <span class="entry-bal-delta" data-entry-sum="balDelta"></span>
-            </div>
-          </div>
         </div>
       </div>`;
     updateEntrySummary();
@@ -2750,31 +2741,15 @@
     const t = readEntryTotals();
     const el = $('#entry-sum');
     if (!el) return;
-    const s = calc();
-    const savedDayEntry = getEntry(entryDate);
-    const preview = window.HLBalanceUtils && typeof window.HLBalanceUtils.computeEntryBalancePreview === 'function'
-      ? window.HLBalanceUtils.computeEntryBalancePreview({
-          savedPeriodBalance: s.balanceInHand,
-          savedDayEntry,
-          draftDayTotals: t
-        })
-      : { previousBalance: round2(s.balanceInHand), projectedBalance: round2(s.balanceInHand), deltaFromSaved: 0 };
-
     const values = {
       meals: num(t.meals),
       deposits: money(t.dep + t.extra),
       expense: money(t.expense),
-      withdrawals: `${t.withdrawalCount} · ${money(t.cashTaken)}`,
-      prevBal: money(preview.previousBalance),
-      nextBal: money(preview.projectedBalance),
-      balDelta: Math.abs(preview.deltaFromSaved) >= 0.01 ? signedMoney(preview.deltaFromSaved) : 'No change'
+      withdrawals: `${t.withdrawalCount} · ${money(t.cashTaken)}`
     };
     Object.entries(values).forEach(([key, text]) => {
       const target = el.querySelector(`[data-entry-sum="${key}"]`);
-      if (!target) return;
-      if (key === 'nextBal') target.className = `entry-bal-next ${preview.projectedBalance < 0 ? 'neg' : ''}`;
-      if (key === 'balDelta') target.className = `entry-bal-delta ${balClass(preview.deltaFromSaved)}`;
-      if (target.textContent === text) return;
+      if (!target || target.textContent === text) return;
       target.textContent = text;
       if (animate) pulseEntryNode(target);
     });

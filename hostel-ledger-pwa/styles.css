@@ -532,17 +532,6 @@ html[data-theme="dark"] .confirm-copy-badge:hover{background:#2a2a2a;border-colo
 .entry-sum-row{display:flex;flex-wrap:wrap;gap:6px 18px}
 .entry-sum-row>span{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap}
 .entry-sum b{color:var(--ink);font-variant-numeric:tabular-nums}
-.entry-sum-balance{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;padding-top:9px;border-top:1px solid var(--line)}
-.entry-bal-label{color:var(--muted);font-size:13px;font-weight:600}
-.entry-bal-flow{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:6px 8px;font-variant-numeric:tabular-nums}
-.entry-bal-prev{color:var(--muted);font-weight:600}
-.entry-bal-arrow{color:var(--faint)}
-.entry-bal-next{color:var(--ink);font-size:15px;font-weight:750}
-.entry-bal-next.neg{color:var(--red)}
-.entry-bal-delta{font-size:12.5px;font-weight:700}
-.entry-bal-delta.pos{color:var(--green)}
-.entry-bal-delta.neg{color:var(--red)}
-.entry-bal-delta.zero{color:var(--muted);font-weight:600}
 #entry-dialog .modal-body{padding-bottom:18px}
 
 /* Toast & PWA card */
@@ -740,8 +729,6 @@ html[data-theme=dark] .toast.error{color:#fff;background:#b91c34}
   .entry-sum-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
   .entry-sum-row>span{display:flex;align-items:baseline;justify-content:space-between;min-width:0;gap:5px;white-space:nowrap}
   .entry-sum-row>span b{white-space:nowrap}
-  .entry-sum-balance{flex-direction:column;align-items:flex-start;gap:4px}
-  .entry-bal-flow{width:100%;justify-content:flex-start}
   .withdrawal-head{align-items:flex-start}
   .withdrawal-head>div{min-width:0}
   .withdrawal-head .btn{padding-inline:10px}
@@ -901,6 +888,9 @@ html.ui-boot *,html.ui-boot *::before,html.ui-boot *::after{transition:none!impo
 .history-heading-actions{align-items:center}
 .history-filter-strip{margin:0 0 14px}
 .history-toolbar{display:grid;justify-items:start;gap:10px}
+.history-toolbar .seg{position:relative;gap:7px}
+.history-toolbar .seg button{position:relative;z-index:2}
+.history-toolbar .seg button+button::before{content:'';position:absolute;left:-4px;top:7px;bottom:7px;width:1px;background:var(--line-2);pointer-events:none}
 .history-person-select{flex:0 1 auto;width:auto;min-width:155px;max-width:220px;min-height:36px;height:36px;padding:0 10px;font-size:13.5px}
 .history-person-select:hover{border-color:var(--ink)}
 .history-filter-meta{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:28px;padding:0 2px;font-size:13px;color:var(--muted)}
@@ -944,9 +934,12 @@ html[data-theme=dark] .timeline-dot.cat-member{background:#60a5fa}
   .timeline-dot{left:-16px;width:8px;height:8px}
   .timeline-item{padding:11px 13px}
 }
-@media(max-width:520px){
-  .history-toolbar .seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;min-width:0}
-  .history-toolbar .seg button{min-width:0;width:100%;min-height:40px;padding:4px 8px;font-size:12.5px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:540px){
+  .history-toolbar .seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:4px;width:100%;min-width:0;position:relative}
+  .history-toolbar .seg::before{content:'';position:absolute;left:50%;top:8px;bottom:8px;width:1px;transform:translateX(-.5px);background:var(--line-2);pointer-events:none;z-index:1}
+  .history-toolbar .seg::after{content:'';position:absolute;top:50%;left:12px;right:12px;height:1px;transform:translateY(-.5px);background:var(--line-2);pointer-events:none;z-index:1}
+  .history-toolbar .seg button{min-width:0;width:100%;min-height:40px;padding:4px 8px;font-size:12.5px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;z-index:2}
+  .history-toolbar .seg button+button::before{content:none}
 }
 @media(max-width:380px){
   .nav-item{font-size:10px}
